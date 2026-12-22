@@ -1,0 +1,174 @@
+import { ListView } from "std-widgets.slint";
+import { Tono, Texto, Icono, Boton, FilaGuia } from "base.slint";
+import { Puente } from "puente.slint";
+
+export component Guia inherits Rectangle {
+    in property <bool> estrecha;
+    property <length> izq: estrecha ? 104px : 210px;
+    property <length> rejilla: root.width - izq - 10px;
+    property <length> minuto: rejilla / Puente.guia-minutos;
+    callback elegido;
+    callback cierra;
+    public function acompana() {
+        if (Puente.elegido * 58px + lv.content-y < 0) {
+            lv.content-y = -Puente.elegido * 58px;
+        } else if ((Puente.elegido + 1) * 58px + lv.content-y > lv.visible-height) {
+            lv.content-y = lv.visible-height - (Puente.elegido + 1) * 58px;
+        }
+    }
+    background: Tono.panel.with-alpha(97%);
+    TouchArea { }
+    VerticalLayout {
+        // Detalle del programa elegido
+        HorizontalLayout {
+            padding: 16px;
+            padding-bottom: 8px;
+            spacing: 12px;
+            height: root.estrecha ? 122px : 138px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: start;
+                spacing: 3px;
+                Texto { text: Puente.guia-horario; font-family: Tono.cifras; font-weight: 600; font-size: 18px; color: Tono.visor; }
+                Texto { text: Puente.guia-titulo; font-size: root.estrecha ? 19px : 24px; font-weight: 600; }
+                Texto { text: Puente.guia-detalle; color: Tono.suave; font-size: 15px; wrap: word-wrap; height: 42px; vertical-alignment: top; }
+            }
+            if !root.estrecha: VerticalLayout {
+                alignment: start;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Boton { icono: @image-url("iconos/chevron-left.svg"); compacto: true; texto: "Antes"; pulsado => { Puente.guia-salta(-1); } }
+                    Boton { con-icono: false; texto: "Ahora"; pulsado => { Puente.guia-ahora(); } }
+                    Boton { icono: @image-url("iconos/chevron-right.svg"); compacto: true; texto: "Después"; pulsado => { Puente.guia-salta(1); } }
+                    Boton { icono: @image-url("iconos/x.svg"); compacto: true; texto: "Cerrar"; pulsado => { root.cierra(); } }
+                }
+            }
+        }
+        if root.estrecha: HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-bottom: 6px;
+            spacing: 8px;
+            Boton { icono: @image-url("iconos/chevron-left.svg"); compacto: true; texto: "Antes"; pulsado => { Puente.guia-salta(-1); } }
+            Boton { con-icono: false; texto: "Ahora"; horizontal-stretch: 1; pulsado => { Puente.guia-ahora(); } }
+            Boton { icono: @image-url("iconos/chevron-right.svg"); compacto: true; texto: "Después"; pulsado => { Puente.guia-salta(1); } }
+        }
+        Rectangle {
+            height: 32px;
+            Texto { x: 16px; height: 100%; text: Puente.guia-dia; font-size: 14px; font-weight: 600; }
+            for h[i] in Puente.guia-horas: Texto {
+                x: root.izq + i * 30 * root.minuto + 8px;
+                height: 100%;
+                text: h;
+                font-family: Tono.cifras;
+                font-weight: 600;
+                font-size: 16px;
+                color: Tono.suave;
+            }
+            Rectangle { y: parent.height - 1px; height: 1px; background: Tono.linea; }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            lv := ListView {
+                for f[n] in Puente.guia: Rectangle {
+                    height: 58px;
+                    property <bool> suya: Puente.elegido == n;
+                    Rectangle {
+                        x: 0;
+                        width: root.izq - 4px;
+                        background: suya ? Tono.alzado : transparent;
+                        HorizontalLayout {
+                            padding-left: root.estrecha ? 10px : 16px;
+                            padding-right: 6px;
+                            spacing: 10px;
+                            if !root.estrecha: Text {
+                                width: 40px;
+                                text: f.numero;
+                                font-family: Tono.cifras;
+                                font-weight: 600;
+                                font-size: 20px;
+                                color: suya ? Tono.visor : Tono.suave;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                            }
+                            Texto { text: f.nombre; font-size: root.estrecha ? 14px : 16px; font-weight: 500; horizontal-stretch: 1; }
+                        }
+                        TouchArea { clicked => { Puente.elegido = n; root.elegido(); } }
+                    }
+                    Rectangle {
+                        x: root.izq;
+                        width: root.rejilla;
+                        clip: true;
+                        if f.programas.length == 0: Rectangle {
+                            x: 0; y: 3px; height: 52px; width: parent.width - 4px;
+                            border-radius: 7px;
+                            background: Tono.alzado.transparentize(70%);
+                            border-width: suya ? 2px : 0px;
+                            border-color: Tono.visor;
+                            Texto { x: 12px; height: 100%; text: "Sin programación"; font-size: 14px; color: Tono.suave; }
+                            TouchArea { clicked => { Puente.guia-elige(n, 0); } double-clicked => { root.elegido(); } }
+                        }
+                        for p in f.programas: Rectangle {
+                            property <int> a: max(p.ini, Puente.guia-desde);
+                            property <int> b: min(p.fin, Puente.guia-desde + Puente.guia-minutos);
+                            property <bool> foco: suya && Puente.guia-ini == p.ini;
+                            property <bool> emitiendo: p.ini <= Puente.ahora-min && p.fin > Puente.ahora-min;
+                            x: (a - Puente.guia-desde) * root.minuto;
+                            y: 3px;
+                            width: max(3px, (b - a) * root.minuto - 3px);
+                            height: 52px;
+                            border-radius: 7px;
+                            clip: true;
+                            background: foco ? Tono.linea.brighter(25%) : emitiendo ? Tono.linea : Tono.alzado;
+                            border-width: foco ? 2px : 0px;
+                            border-color: Tono.visor;
+                            Rectangle { x: 0; width: 4px; background: Tono.genero(p.genero); visible: !foco; }
+                            Texto {
+                                x: 12px;
+                                width: parent.width - 16px;
+                                height: 100%;
+                                text: p.titulo;
+                                font-size: 15px;
+                                font-weight: emitiendo ? 600 : 400;
+                            }
+                            TouchArea {
+                                clicked => {
+                                    if (foco) { root.elegido(); } else { Puente.guia-elige(n, p.ini); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // Raya de la hora actual
+            if Puente.ahora-min >= Puente.guia-desde && Puente.ahora-min < Puente.guia-desde + Puente.guia-minutos: Rectangle {
+                x: root.izq + (Puente.ahora-min - Puente.guia-desde) * root.minuto;
+                width: 2px;
+                background: Tono.visor.transparentize(30%);
+            }
+        }
+        if Puente.guia-vacia || Puente.tarea != "": Rectangle {
+            background: Tono.alzado;
+            HorizontalLayout {
+                padding: 10px;
+                padding-left: 16px;
+                spacing: 12px;
+                Texto {
+                    text: Puente.tarea != "" ? Puente.tarea : "La guía se llena sola con cada canal que ves. Para tenerla completa, recógela de la antena.";
+                    wrap: word-wrap;
+                    font-size: 15px;
+                    horizontal-stretch: 1;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Boton {
+                        con-icono: false;
+                        marcado: true;
+                        texto: Puente.escaneando ? "Parar" : "Recoger guía";
+                        pulsado => { Puente.escanea-guia(); }
+                    }
+                }
+            }
+        }
+    }
+}

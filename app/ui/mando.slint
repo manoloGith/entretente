@@ -1,0 +1,103 @@
+import { ScrollView } from "std-widgets.slint";
+import { Tono, Texto, Icono, Boton } from "base.slint";
+import { Puente } from "puente.slint";
+
+component Tecla inherits Rectangle {
+    in property <string> texto;
+    in property <image> icono;
+    in property <bool> dibujo;
+    in property <int> codigo;
+    in property <color> fondo: Tono.alzado;
+    in property <length> letra: 17px;
+    height: 52px;
+    horizontal-stretch: 1;
+    min-width: 40px;
+    border-radius: 12px;
+    background: t.pressed ? Tono.visor : t.has-hover ? fondo.brighter(20%) : fondo;
+    accessible-role: button;
+    accessible-label: texto;
+    if !dibujo: Texto { text: root.texto; font-size: root.letra; font-weight: 600; overflow: clip; color: t.pressed ? Tono.noche : Tono.tinta; }
+    if dibujo: Icono { source: root.icono; colorize: t.pressed ? Tono.noche : Tono.tinta; }
+    t := TouchArea { clicked => { Puente.tecla(root.codigo); } }
+}
+
+export component Mando inherits Rectangle {
+    callback cierra;
+    background: Tono.panel;
+    TouchArea { }
+    ScrollView {
+        content-width: self.visible-width;
+        content-height: max(self.visible-height, c.preferred-height);
+        c := VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+            alignment: start;
+            Texto { text: "Mando del Viark"; font-size: 22px; font-weight: 600; }
+            Texto {
+                text: Puente.en-la-tele != "" ? "En la tele: " + Puente.en-la-tele : "Maneja el receptor y lo que se ve en la tele.";
+                color: Tono.suave;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Boton { texto: "Encender o apagar"; icono: @image-url("iconos/power.svg"); horizontal-stretch: 1; pulsado => { Puente.enciende(); } }
+            }
+            if Puente.hay-actual: Boton {
+                texto: "Poner este canal en la tele";
+                icono: @image-url("iconos/tv.svg");
+                pulsado => { Puente.ver-en-tele(Puente.elegido); }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Tecla { texto: "Menú"; codigo: 6; }
+                Tecla { texto: "Guía"; codigo: 32; }
+                Tecla { texto: "Info"; codigo: 57; }
+                Tecla { texto: "Salir"; codigo: 7; }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                VerticalLayout {
+                    spacing: 8px;
+                    Tecla { texto: "Vol +"; codigo: 35; }
+                    Tecla { dibujo: true; texto: "Silencio"; icono: @image-url("iconos/volume-x.svg"); codigo: 23; }
+                    Tecla { texto: "Vol −"; codigo: 36; }
+                }
+                VerticalLayout {
+                    spacing: 8px;
+                    horizontal-stretch: 2;
+                    HorizontalLayout { Tecla { dibujo: true; texto: "Arriba"; icono: @image-url("iconos/chevron-up.svg"); codigo: 1; } }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Tecla { dibujo: true; texto: "Izquierda"; icono: @image-url("iconos/chevron-left.svg"); codigo: 3; }
+                        Tecla { texto: "OK"; codigo: 5; fondo: Tono.linea; }
+                        Tecla { dibujo: true; texto: "Derecha"; icono: @image-url("iconos/chevron-right.svg"); codigo: 4; }
+                    }
+                    HorizontalLayout { Tecla { dibujo: true; texto: "Abajo"; icono: @image-url("iconos/chevron-down.svg"); codigo: 2; } }
+                }
+                VerticalLayout {
+                    spacing: 8px;
+                    Tecla { texto: "CH +"; codigo: 69; }
+                    Tecla { texto: "Volver"; codigo: 29; letra: 15px; }
+                    Tecla { texto: "CH −"; codigo: 70; }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Tecla { texto: "Rojo"; codigo: 8; fondo: #a83a36; letra: 14px; }
+                Tecla { texto: "Verde"; codigo: 9; fondo: #2d7a4b; letra: 14px; }
+                Tecla { texto: "Amarillo"; codigo: 10; fondo: #8a6a12; letra: 14px; }
+                Tecla { texto: "Azul"; codigo: 11; fondo: #2f5fa8; letra: 14px; }
+            }
+            for f in [0, 1, 2]: HorizontalLayout {
+                spacing: 8px;
+                for i in [1, 2, 3]: Tecla { texto: f * 3 + i; codigo: 12 + f * 3 + i; letra: 22px; }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Tecla { texto: "TV/Radio"; codigo: 22; letra: 14px; }
+                Tecla { texto: "0"; codigo: 12; letra: 22px; }
+                Tecla { texto: "Audio"; codigo: 54; letra: 14px; }
+            }
+        }
+    }
+}

@@ -1,0 +1,378 @@
+import { Tono, Texto, Icono, Boton, Barra, Panel, Conexion, CanalUi, ProgramaUi, FilaGuia } from "base.slint";
+import { Puente } from "puente.slint";
+import { ListaCanales } from "canales.slint";
+import { Guia } from "guia.slint";
+import { Mando } from "mando.slint";
+import { Ajustes } from "ajustes.slint";
+
+export { Puente, Panel, Conexion, CanalUi, ProgramaUi, FilaGuia }
+
+export component App inherits Window {
+    title: "Viark TV";
+    icon: @image-url("icono.png");
+    background: Tono.noche;
+    default-font-family: "Barlow";
+    default-font-size: 16px;
+    preferred-width: 1280px;
+    preferred-height: 720px;
+    min-width: 320px;
+    min-height: 400px;
+    full-screen: Puente.completa;
+
+    // En vertical el vídeo va arriba y los paneles debajo; si no, a pantalla completa.
+    property <bool> vertical: self.width < 700px || self.width < self.height;
+    in-out property <Panel> panel: Panel.canales;
+    property <Panel> visto: vertical && panel == Panel.ninguno ? Panel.canales : panel;
+    property <length> alto-video: vertical ? min(self.width * 9 / 16, self.height * 45%) : self.height;
+    property <length> alto-pestanas: 60px;
+    property <bool> zocalo: true;
+
+    property <length> px: vertical ? 0px : visto == Panel.guia ? 0px : 0px;
+    property <length> py: vertical ? alto-video : visto == Panel.guia ? self.height * 14% : 0px;
+    property <length> pw: vertical || visto == Panel.guia ? self.width : min(430px, self.width * 48%);
+    property <length> ph: vertical ? self.height - alto-video - alto-pestanas : self.height - py;
+
+    changed vertical => { Puente.guia-minutos = vertical ? 90 : 180; Puente.guia-salta(0); }
+
+    public function muestra-zocalo() { zocalo = true; oculta.running = false; oculta.running = true; }
+    function pon(p: Panel) {
+        panel = p;
+        aj.foco = -1;
+        lista.barra = -1;
+        lista.moviendo = false;
+        Puente.abre-panel(p);
+        if (p == Panel.canales) { lista.centra(); }
+        if (p == Panel.guia) { gu.acompana(); }
+        fs.focus();
+        muestra-zocalo();
+    }
+    function alterna(p: Panel) { pon(panel == p && !vertical ? Panel.ninguno : p); }
+    function pon-canal() {
+        Puente.ver(Puente.elegido);
+        if (!vertical) { panel = Panel.ninguno; }
+        fs.focus();
+        muestra-zocalo();
+    }
+
+    oculta := Timer { interval: 5s; running: true; triggered => { self.running = false; zocalo = false; } }
+
+    init => { fs.focus(); }
+
+    fs := FocusScope {
+        key-pressed(e) => {
+            if (aj.escribiendo || lista.buscando) {
+                if (e.text == Key.Escape || e.text == Key.Back) { fs.focus(); return accept; }
+                if (e.text == Key.DownArrow) { fs.focus(); return accept; }
+                return reject;
+            }
+            if (e.text == Key.F11) { Puente.completa = !Puente.completa; return accept; }
+            if (panel == Panel.canales) {
+                if (lista.moviendo) {
+                    if (e.text == Key.UpArrow) { lista.mueve(-1); return accept; }
+                    if (e.text == Key.DownArrow) { lista.mueve(1); return accept; }
+                    if (e.text == Key.Return || e.text == Key.Escape || e.text == Key.Back) { lista.moviendo = false; return accept; }
+                }
+                if (lista.barra >= 0) {
+                    if (e.text == Key.LeftArrow) { lista.barra = 0; return accept; }
+                    if (e.text == Key.RightArrow) { lista.barra = 1; return accept; }
+                    if (e.text == Key.UpArrow) { lista.barra = -1; lista.enfoca-busqueda(); return accept; }
+                    if (e.text == Key.DownArrow || e.text == Key.Escape || e.text == Key.Back) { lista.barra = -1; return accept; }
+                    if (e.text == Key.Return) { lista.pulsa-barra(); return accept; }
+                }
+                if (e.text == Key.UpArrow && Puente.elegido == 0) { lista.barra = 0; return accept; }
+                if (e.text == "o" || e.text == "O") { Puente.cambia-orden(); lista.centra(); return accept; }
+                if (e.text == "r" || e.text == "R") { lista.moviendo = true; return accept; }
+                if (e.text == Key.UpArrow) { Puente.elegido -= 1; lista.acompana(); return accept; }
+                if (e.text == Key.DownArrow) { Puente.elegido = max(0, min(Puente.elegido + 1, Puente.canales.length - 1)); lista.acompana(); return accept; }
+                if (e.text == Key.PageUp) { Puente.elegido = max(Puente.elegido - 8, 0); lista.acompana(); return accept; }
+                if (e.text == Key.PageDown) { Puente.elegido = max(0, min(Puente.elegido + 8, Puente.canales.length - 1)); lista.acompana(); return accept; }
+                if (e.text == Key.LeftArrow || e.text == Key.RightArrow) {
+                    Puente.cambia-grupo(mod(Puente.grupo + (e.text == Key.LeftArrow ? Puente.grupos.length - 1 : 1), max(1, Puente.grupos.length)));
+                    lista.centra();
+                    return accept;
+                }
+                if (e.text == Key.Return) { pon-canal(); return accept; }
+                if (e.text == "f" || e.text == "F") { Puente.favorito(Puente.elegido); return accept; }
+            } else if (panel == Panel.guia) {
+                if (e.text == Key.UpArrow) { Puente.guia-mueve(0, -1); gu.acompana(); return accept; }
+                if (e.text == Key.DownArrow) { Puente.guia-mueve(0, 1); gu.acompana(); return accept; }
+                if (e.text == Key.PageUp) { Puente.guia-mueve(0, -6); gu.acompana(); return accept; }
+                if (e.text == Key.PageDown) { Puente.guia-mueve(0, 6); gu.acompana(); return accept; }
+                if (e.text == Key.LeftArrow) { Puente.guia-mueve(-1, 0); return accept; }
+                if (e.text == Key.RightArrow) { Puente.guia-mueve(1, 0); return accept; }
+                if (e.text == Key.Return) { pon-canal(); return accept; }
+            } else if (panel == Panel.mando) {
+                if (e.text == Key.UpArrow) { Puente.tecla(1); return accept; }
+                if (e.text == Key.DownArrow) { Puente.tecla(2); return accept; }
+                if (e.text == Key.LeftArrow) { Puente.tecla(3); return accept; }
+                if (e.text == Key.RightArrow) { Puente.tecla(4); return accept; }
+                if (e.text == Key.Return) { Puente.tecla(5); return accept; }
+            } else if (panel == Panel.ajustes) {
+                if (e.text == Key.UpArrow) { aj.mueve(-1); return accept; }
+                if (e.text == Key.DownArrow) { aj.mueve(1); return accept; }
+                if (e.text == Key.Return) { aj.activa(); return accept; }
+            } else {
+                if (e.text == Key.UpArrow || e.text == Key.PageUp) { Puente.zap(1); muestra-zocalo(); return accept; }
+                if (e.text == Key.DownArrow || e.text == Key.PageDown) { Puente.zap(-1); muestra-zocalo(); return accept; }
+                if (e.text == Key.Return || e.text == Key.LeftArrow) { pon(Panel.canales); return accept; }
+                if (e.text == Key.RightArrow) { pon(Panel.guia); return accept; }
+            }
+            if (e.text == Key.Escape || e.text == Key.Back) {
+                if (panel != Panel.ninguno && !vertical) { panel = Panel.ninguno; return accept; }
+                if (vertical && panel != Panel.canales && panel != Panel.ninguno) { panel = Panel.canales; return accept; }
+                if (Puente.completa && !Puente.movil) { Puente.completa = false; return accept; }
+                if (zocalo && !vertical) { zocalo = false; return accept; }
+                return reject;
+            }
+            if (e.text >= "0" && e.text <= "9") { Puente.cifra(e.text); return accept; }
+            if (e.text == "c" || e.text == "C") { alterna(Panel.canales); return accept; }
+            if (e.text == "g" || e.text == "G" || e.text == Key.Menu) { alterna(Panel.guia); return accept; }
+            if (e.text == "m" || e.text == "M") { alterna(Panel.mando); return accept; }
+            if (e.text == "a" || e.text == "A") { alterna(Panel.ajustes); return accept; }
+            if (e.text == "p" || e.text == "P") { Puente.completa = !Puente.completa; return accept; }
+            if (e.text == "s" || e.text == "S") { Puente.mudo = !Puente.mudo; Puente.cambia-volumen(); muestra-zocalo(); return accept; }
+            if (e.text == "l" || e.text == "L") { Puente.cambia-pista(); muestra-zocalo(); return accept; }
+            if (e.text == "+" || e.text == "-") {
+                Puente.volumen = clamp(Puente.volumen + (e.text == "+" ? 0.05 : -0.05), 0, 1);
+                Puente.mudo = false;
+                Puente.cambia-volumen();
+                muestra-zocalo();
+                return accept;
+            }
+            return reject;
+        }
+
+        // ---- Vídeo ----
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.alto-video;
+            background: Puente.hay-imagen ? black : Tono.noche;
+            clip: true;
+            if Puente.hay-imagen: Image {
+                width: 100%;
+                height: 100%;
+                source: Puente.cuadro;
+                image-fit: contain;
+            }
+            if !Puente.hay-imagen: VerticalLayout {
+                x: !root.vertical && root.visto != Panel.ninguno && root.visto != Panel.guia ? root.pw : 0px;
+                width: parent.width - self.x;
+                alignment: center;
+                padding: 24px;
+                spacing: 14px;
+                HorizontalLayout {
+                    alignment: center;
+                    Icono {
+                        lado: root.vertical ? 40px : 64px;
+                        source: Puente.hay-actual && Puente.actual.radio ? @image-url("iconos/radio.svg") : Puente.conexion == Conexion.conectado ? @image-url("iconos/tv.svg") : @image-url("iconos/satellite-dish.svg");
+                        colorize: Puente.cargando || Puente.conexion == Conexion.buscando || Puente.conexion == Conexion.conectando ? Tono.visor : Tono.suave;
+                        opacity: Puente.cargando || Puente.conexion == Conexion.buscando ? 0.6 + 0.4 * sin(360deg * mod(animation-tick(), 1600ms) / 1600ms) : 1;
+                    }
+                }
+                Texto {
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                    font-size: root.vertical ? 18px : 24px;
+                    font-weight: 600;
+                    text: Puente.error != "" ? Puente.error : Puente.cargando ? "Sintonizando " + Puente.actual.nombre + "…"
+                        : Puente.hay-actual ? Puente.actual.nombre : Puente.conexion == Conexion.conectado ? "Elige un canal" : Puente.conexion-texto;
+                }
+                if Puente.conexion == Conexion.nada: Texto {
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                    color: Tono.suave;
+                    text: "Comprueba que está encendido y conectado al mismo router que este dispositivo. Se seguirá buscando.";
+                }
+                if Puente.error != "" && Puente.hay-actual: HorizontalLayout {
+                    alignment: center;
+                    Boton { texto: "Reintentar"; icono: @image-url("iconos/refresh-cw.svg"); pulsado => { Puente.reintenta(); } }
+                }
+            }
+            TouchArea {
+                z: -1;
+                mouse-cursor: root.zocalo || root.visto != Panel.ninguno ? default : none;
+                clicked => {
+                    if (!root.vertical && root.panel != Panel.ninguno) { root.panel = Panel.ninguno; }
+                    else if (root.zocalo) { root.zocalo = false; }
+                    else { root.muestra-zocalo(); }
+                    fs.focus();
+                }
+                double-clicked => { if (!Puente.movil) { Puente.completa = !Puente.completa; } }
+                moved => { root.muestra-zocalo(); }
+                changed mouse-x => { if (!Puente.movil && self.has-hover) { root.muestra-zocalo(); } }
+            }
+        }
+
+        // ---- Información del canal sobre el vídeo ----
+        if !root.vertical && (root.zocalo || (!Puente.hay-imagen && root.visto == Panel.ninguno)) && root.visto != Panel.guia: Rectangle {
+            x: root.visto == Panel.ninguno ? 0px : root.pw;
+            width: root.width - self.x;
+            y: root.height - self.height;
+            height: 250px;
+            background: @linear-gradient(0deg, #060b12fa 0%, #060b12e0 60%, #060b1200 100%);
+            VerticalLayout {
+                padding: 24px;
+                padding-left: 30px;
+                padding-right: 30px;
+                alignment: end;
+                spacing: 14px;
+                if Puente.hay-actual: HorizontalLayout {
+                    spacing: 20px;
+                    Text {
+                        text: Puente.actual.numero;
+                        font-family: Tono.cifras;
+                        font-weight: 600;
+                        font-size: 64px;
+                        color: Tono.visor;
+                        vertical-alignment: center;
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 5px;
+                        Texto { text: Puente.actual.nombre + (Puente.formato != "" ? "   ·   " + Puente.formato : ""); color: Tono.suave; font-weight: 500; }
+                        Texto { text: Puente.actual.ahora != "" ? Puente.actual.ahora : "Sin información del programa"; font-size: 25px; font-weight: 600; }
+                        if Puente.actual.ahora != "": Barra { valor: Puente.actual.avance; }
+                        if Puente.actual.ahora != "": HorizontalLayout {
+                            spacing: 18px;
+                            Texto { text: Puente.horario; font-size: 15px; color: Tono.suave; overflow: clip; }
+                            Texto { text: Puente.actual.luego; font-size: 15px; color: Tono.suave; horizontal-stretch: 1; horizontal-alignment: right; }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    property <bool> corto: self.width < 760px;
+                    Boton { texto: "Canales"; icono: @image-url("iconos/list.svg"); compacto: parent.corto; marcado: root.panel == Panel.canales; pulsado => { root.alterna(Panel.canales); } }
+                    Boton { texto: "Guía"; icono: @image-url("iconos/calendar-days.svg"); compacto: parent.corto; pulsado => { root.alterna(Panel.guia); } }
+                    Boton { texto: "Mando"; icono: @image-url("iconos/gamepad-2.svg"); compacto: parent.corto; marcado: root.panel == Panel.mando; pulsado => { root.alterna(Panel.mando); } }
+                    Boton { texto: "Ajustes"; icono: @image-url("iconos/settings.svg"); compacto: parent.corto; marcado: root.panel == Panel.ajustes; pulsado => { root.alterna(Panel.ajustes); } }
+                    Rectangle { horizontal-stretch: 1; }
+                    if Puente.pistas > 1: Boton { texto: Puente.pista; icono: @image-url("iconos/languages.svg"); compacto: parent.corto; pulsado => { Puente.cambia-pista(); root.muestra-zocalo(); } }
+                    Boton {
+                        texto: Puente.mudo ? "Activar sonido" : "Silenciar";
+                        compacto: true;
+                        icono: Puente.mudo ? @image-url("iconos/volume-x.svg") : @image-url("iconos/volume-2.svg");
+                        pulsado => { Puente.mudo = !Puente.mudo; Puente.cambia-volumen(); }
+                    }
+                    if !Puente.movil: Rectangle {
+                        width: 110px;
+                        height: 48px;
+                        Barra { width: 100%; height: 5px; valor: Puente.mudo ? 0 : Puente.volumen; }
+                        vt := TouchArea {
+                            function fija() { Puente.volumen = clamp(self.mouse-x / self.width, 0, 1); Puente.mudo = false; Puente.cambia-volumen(); root.muestra-zocalo(); }
+                            pointer-event(e) => { if (e.kind == PointerEventKind.down) { self.fija(); } }
+                            moved => { self.fija(); }
+                        }
+                    }
+                    if !Puente.movil: Boton {
+                        texto: "Pantalla completa";
+                        compacto: true;
+                        icono: Puente.completa ? @image-url("iconos/minimize.svg") : @image-url("iconos/maximize.svg");
+                        pulsado => { Puente.completa = !Puente.completa; }
+                    }
+                }
+            }
+        }
+
+        // ---- Paneles ----
+        lista := ListaCanales {
+            x: root.px; y: root.py; width: root.pw; height: root.ph;
+            visible: root.visto == Panel.canales;
+            elegido-canal => { root.pon-canal(); }
+        }
+        gu := Guia {
+            x: root.px; y: root.py; width: root.pw; height: root.ph;
+            visible: root.visto == Panel.guia;
+            estrecha: root.vertical;
+            elegido => { root.pon-canal(); }
+            cierra => { root.panel = Panel.ninguno; }
+        }
+        Mando {
+            x: root.px; y: root.py; width: root.pw; height: root.ph;
+            visible: root.visto == Panel.mando;
+        }
+        aj := Ajustes {
+            x: root.px; y: root.py; width: root.pw; height: root.ph;
+            visible: root.visto == Panel.ajustes;
+            cierra-campo => { fs.focus(); }
+        }
+
+        // ---- Pestañas en vertical ----
+        if root.vertical: Rectangle {
+            y: root.height - root.alto-pestanas;
+            width: root.width;
+            height: root.alto-pestanas;
+            background: Tono.noche;
+            HorizontalLayout {
+                for p in [
+                    { t: "Canales", i: @image-url("iconos/list.svg"), p: Panel.canales },
+                    { t: "Guía", i: @image-url("iconos/calendar-days.svg"), p: Panel.guia },
+                    { t: "Mando", i: @image-url("iconos/gamepad-2.svg"), p: Panel.mando },
+                    { t: "Ajustes", i: @image-url("iconos/settings.svg"), p: Panel.ajustes },
+                ]: Rectangle {
+                    horizontal-stretch: 1;
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 3px;
+                        HorizontalLayout { alignment: center; Icono { source: p.i; colorize: root.visto == p.p ? Tono.visor : Tono.suave; } }
+                        Texto { text: p.t; font-size: 13px; font-weight: 500; horizontal-alignment: center; color: root.visto == p.p ? Tono.visor : Tono.suave; }
+                    }
+                    TouchArea { clicked => { root.pon(p.p); } }
+                }
+            }
+        }
+        // Título y sonido sobre el vídeo en vertical
+        if root.vertical && root.zocalo && Puente.hay-actual: Rectangle {
+            y: root.alto-video - self.height;
+            width: root.width;
+            height: 78px;
+            background: @linear-gradient(0deg, #060b12f0 0%, #060b1200 100%);
+            HorizontalLayout {
+                padding: 10px;
+                padding-left: 14px;
+                spacing: 10px;
+                VerticalLayout {
+                    alignment: end;
+                    horizontal-stretch: 1;
+                    Texto { text: Puente.actual.numero + "  " + Puente.actual.nombre; font-size: 14px; color: Tono.visor; font-weight: 600; }
+                    Texto { text: Puente.actual.ahora; font-size: 17px; font-weight: 600; }
+                }
+                if Puente.pistas > 1: VerticalLayout { alignment: end; Boton { texto: Puente.pista; compacto: true; icono: @image-url("iconos/languages.svg"); pulsado => { Puente.cambia-pista(); } } }
+                VerticalLayout {
+                    alignment: end;
+                    Boton {
+                        texto: "Silenciar";
+                        compacto: true;
+                        icono: Puente.mudo ? @image-url("iconos/volume-x.svg") : @image-url("iconos/volume-2.svg");
+                        pulsado => { Puente.mudo = !Puente.mudo; Puente.cambia-volumen(); }
+                    }
+                }
+            }
+        }
+
+        // ---- Hora y número que se está marcando ----
+        if !root.vertical && root.zocalo && Puente.marcando == "": Text {
+            x: root.width - self.width - 30px;
+            y: 22px;
+            text: Puente.reloj;
+            font-family: Tono.cifras;
+            font-weight: 600;
+            font-size: 30px;
+            color: Tono.tinta;
+            stroke: #000000a0;
+            stroke-width: 2px;
+        }
+        if Puente.marcando != "": Rectangle {
+            x: root.width - self.width - 30px;
+            y: 22px;
+            width: 150px;
+            height: 84px;
+            border-radius: 12px;
+            background: #060b12e6;
+            Text { text: Puente.marcando; font-family: Tono.cifras; font-weight: 600; font-size: 60px; color: Tono.visor; }
+        }
+    }
+}

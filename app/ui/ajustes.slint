@@ -1,0 +1,141 @@
+import { ScrollView, AboutSlint } from "std-widgets.slint";
+import { Tono, Texto, Icono, Boton, Campo, Conexion } from "base.slint";
+import { Puente } from "puente.slint";
+
+component Interruptor inherits Rectangle {
+    in property <string> titulo;
+    in property <string> nota;
+    in property <bool> puesto;
+    in property <bool> foco;
+    callback cambia(bool);
+    min-height: 62px;
+    border-radius: 10px;
+    border-width: foco ? 2px : 0px;
+    border-color: Tono.visor;
+    accessible-role: switch;
+    accessible-label: titulo;
+    accessible-checked: puesto;
+    HorizontalLayout {
+        padding: 8px;
+        spacing: 14px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Texto { text: root.titulo; font-weight: 500; font-size: 17px; }
+            Texto { text: root.nota; font-size: 14px; color: Tono.suave; wrap: word-wrap; }
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 50px;
+                height: 28px;
+                border-radius: 14px;
+                background: root.puesto ? Tono.visor : Tono.linea;
+                Rectangle {
+                    width: 22px;
+                    height: 22px;
+                    border-radius: 11px;
+                    background: root.puesto ? Tono.noche : Tono.suave;
+                    x: root.puesto ? 25px : 3px;
+                    animate x { duration: 120ms; }
+                }
+            }
+        }
+    }
+    TouchArea { clicked => { root.cambia(!root.puesto); } }
+}
+
+export component Ajustes inherits Rectangle {
+    in-out property <int> foco: -1;
+    callback cierra;
+    out property <bool> escribiendo: ip.con-foco || casa.con-foco || xml.con-foco;
+    property <bool> verdiag;
+    public function mueve(d: int) { foco = clamp(foco + d, 0, 9); if (Puente.movil && foco == 4) { foco += d; } acompana(); }
+    function acompana() {
+        sv.content-y = clamp(-(foco - 2) * 90px, min(0px, sv.visible-height - sv.content-height), 0px);
+    }
+    public function activa() {
+        if (foco == 0) { Puente.busca-viark(); }
+        else if (foco == 1) { ip.enfoca(); }
+        else if (foco == 2) { Puente.pon-abiertos(!Puente.solo-abiertos); }
+        else if (foco == 3) { Puente.pon-hardware(!Puente.hardware); }
+        else if (foco == 4) { Puente.pon-compartir(!Puente.compartir); }
+        else if (foco == 5) { casa.enfoca(); }
+        else if (foco == 6) { Puente.escanea-guia(); }
+        else if (foco == 7) { xml.enfoca(); }
+        else if (foco == 8) { Puente.pon-xmltv(xml.texto); }
+        else if (foco == 9) { Puente.pide-diagnostico(); verdiag = true; }
+    }
+    background: Tono.panel;
+    TouchArea { }
+    sv := ScrollView {
+        content-width: self.visible-width;
+        content-height: max(self.visible-height, c.preferred-height);
+        c := VerticalLayout {
+            padding: 16px;
+            spacing: 12px;
+            alignment: start;
+            Texto { text: "Ajustes"; font-size: 22px; font-weight: 600; }
+            Rectangle {
+                border-radius: 12px;
+                background: Tono.noche;
+                HorizontalLayout {
+                    padding: 14px;
+                    spacing: 14px;
+                    VerticalLayout {
+                        alignment: center;
+                        Icono {
+                            lado: 28px;
+                            source: @image-url("iconos/satellite-dish.svg");
+                            colorize: Puente.conexion == Conexion.conectado ? Tono.visor : Tono.suave;
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        Texto { text: Puente.conexion == Conexion.conectado ? Puente.receptor : "Viark"; font-weight: 600; font-size: 17px; }
+                        Texto { text: Puente.conexion-texto; font-size: 14px; color: Tono.suave; wrap: word-wrap; }
+                    }
+                }
+            }
+            Boton { foco: root.foco == 0; texto: "Buscar el Viark de nuevo"; icono: @image-url("iconos/refresh-cw.svg"); pulsado => { Puente.busca-viark(); } }
+            Texto { text: "Dirección fija del Viark (normalmente no hace falta)"; font-size: 14px; color: Tono.suave; wrap: word-wrap; }
+            ip := Campo { texto <=> Puente.ip; pista: "Automática"; resaltado: root.foco == 1; aceptado(t) => { Puente.pon-ip(t); root.cierra-campo(); } }
+            Interruptor { titulo: "Solo canales en abierto"; nota: "Oculta los codificados, que no se pueden ver en la app."; puesto: Puente.solo-abiertos; foco: root.foco == 2; cambia(v) => { Puente.pon-abiertos(v); } }
+            Interruptor { titulo: "Aceleración de vídeo"; nota: "Quítala si la imagen sale mal o se congela."; puesto: Puente.hardware; foco: root.foco == 3; cambia(v) => { Puente.pon-hardware(v); } }
+            Texto { text: "Fuera de casa, con Tailscale"; font-size: 18px; font-weight: 600; }
+            Texto {
+                text: "Necesitas un ordenador encendido en casa con Tailscale y esta app compartiendo el Viark." + (Puente.movil ? "" : " Activa aquí abajo el que vaya a hacerlo.");
+                font-size: 14px; color: Tono.suave; wrap: word-wrap;
+            }
+            if !Puente.movil: Interruptor {
+                titulo: "Compartir el Viark desde este ordenador";
+                nota: Puente.compartir ? Puente.puente-estado : "Para verlo desde fuera en tus otros dispositivos.";
+                puesto: Puente.compartir; foco: root.foco == 4; cambia(v) => { Puente.pon-compartir(v); }
+            }
+            Texto { text: "Dirección Tailscale del ordenador de casa. Se rellena sola si abres la app en casa mientras comparte."; font-size: 14px; color: Tono.suave; wrap: word-wrap; }
+            casa := Campo { texto <=> Puente.puente; pista: "100.x.y.z o nombre del equipo"; resaltado: root.foco == 5; aceptado(t) => { Puente.pon-puente(t); root.cierra-campo(); } }
+            Texto { text: "Guía de programación"; font-size: 18px; font-weight: 600; }
+            Texto { text: "Recogerla de la antena recorre los satélites y tarda unos minutos. Mientras, el Viark puede cambiar lo que se ve en la tele."; font-size: 14px; color: Tono.suave; wrap: word-wrap; }
+            Boton { foco: root.foco == 6; texto: Puente.escaneando ? "Parar" : "Recoger guía de la antena"; icono: @image-url("iconos/satellite.svg"); pulsado => { Puente.escanea-guia(); } }
+            if Puente.tarea != "": Texto { text: Puente.tarea; color: Tono.visor; font-size: 15px; wrap: word-wrap; }
+            Texto { text: "Guía de internet en formato XMLTV (opcional)"; font-size: 14px; color: Tono.suave; wrap: word-wrap; }
+            xml := Campo { texto <=> Puente.xmltv; pista: "https://…/guia.xml.gz"; resaltado: root.foco == 7; aceptado(t) => { Puente.pon-xmltv(t); root.cierra-campo(); } }
+            Boton { foco: root.foco == 8; texto: "Guardar y descargar"; con-icono: false; pulsado => { Puente.pon-xmltv(xml.texto); } }
+            Boton { foco: root.foco == 9; texto: "Ver diagnóstico"; con-icono: false; pulsado => { Puente.pide-diagnostico(); root.verdiag = true; } }
+            if root.verdiag: Rectangle {
+                background: Tono.noche;
+                border-radius: 10px;
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 10px;
+                    Boton { texto: "Copiar"; con-icono: false; pulsado => { d.select-all(); d.copy(); d.clear-selection(); } }
+                    d := TextInput { text: Puente.diagnostico; read-only: true; single-line: false; wrap: char-wrap; font-size: 12px; color: Tono.suave; }
+                }
+            }
+            Texto { text: "Viark TV " + Puente.version + ". Aplicación independiente, sin relación con la marca Viark."; font-size: 13px; color: Tono.suave; wrap: word-wrap; }
+            HorizontalLayout { alignment: start; AboutSlint { width: 180px; height: 90px; } }
+        }
+    }
+    callback cierra-campo;
+}

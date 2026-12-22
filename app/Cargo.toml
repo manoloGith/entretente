@@ -1,0 +1,38 @@
+[package]
+name = "viark-tv"
+description = "Televisión en directo desde un Viark SAT 4K"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+name = "viark_tv"
+crate-type = ["lib", "cdylib"]
+
+[[bin]]
+name = "viark-tv"
+path = "src/main.rs"
+
+[dependencies]
+viark-nucleo = { path = "../nucleo" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = "0.4"
+cpal = "0.18"
+ffmpeg-sys-next = { version = "8.1", default-features = false, features = ["avcodec", "avformat", "avfilter", "swresample", "swscale"] }
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-android-activity-06"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Power"] }
+
+[build-dependencies]
+slint-build = "1.19"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"

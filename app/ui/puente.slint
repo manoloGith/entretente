@@ -1,0 +1,95 @@
+import { Panel, Conexion, CanalUi, FilaGuia } from "base.slint";
+
+// Todo lo que cruza entre Rust y la interfaz.
+export global Puente {
+    // Estado del receptor
+    in property <Conexion> conexion: Conexion.buscando;
+    in property <string> conexion-texto: "Buscando tu Viark en la red…";
+    in property <string> receptor;
+    in property <string> en-la-tele;
+
+    // Reproducción
+    in property <image> cuadro;
+    in property <bool> hay-imagen;
+    in property <bool> cargando;
+    in property <string> error;
+    in property <string> formato;
+    in property <string> pista;
+    in property <int> pistas;
+    in-out property <float> volumen: 1;
+    in-out property <bool> mudo;
+    in property <CanalUi> actual;
+    in property <bool> hay-actual;
+    in property <string> resumen;
+    in property <string> horario;
+    in property <string> marcando;
+
+    // Lista
+    in property <[CanalUi]> canales;
+    in property <[string]> grupos;
+    in-out property <int> grupo;
+    in-out property <int> elegido;
+    in property <int> total;
+    // 0 número, 1 nombre, 2 a mano
+    in property <int> orden;
+
+    // Guía
+    in property <[FilaGuia]> guia;
+    in property <int> guia-desde;
+    in property <int> ahora-min;
+    in-out property <int> guia-minutos: 180;
+    in property <[string]> guia-horas;
+    in property <string> guia-dia;
+    in-out property <int> guia-ini;
+    in property <string> guia-titulo;
+    in property <string> guia-detalle;
+    in property <string> guia-horario;
+    in property <bool> guia-vacia;
+    in property <bool> escaneando;
+    in property <string> tarea;
+
+    // Ajustes
+    in-out property <string> ip;
+    in-out property <string> xmltv;
+    in-out property <string> puente;
+    in property <string> puente-estado;
+    in property <bool> compartir;
+    in property <bool> solo-abiertos;
+    in property <bool> hardware;
+    in property <string> diagnostico;
+    in property <string> version;
+    in property <bool> movil;
+    in-out property <bool> completa;
+
+    in property <string> reloj;
+
+    callback ver(int);
+    callback zap(int);
+    callback cifra(string);
+    callback favorito(int);
+    callback cambia-grupo(int);
+    callback busca-texto(string);
+    callback cambia-pista();
+    callback cambia-volumen();
+    callback reintenta();
+    callback tecla(int);
+    callback enciende();
+    callback ver-en-tele(int);
+    callback guia-mueve(int, int);
+    callback guia-elige(int, int);
+    callback guia-salta(int);
+    callback guia-ahora();
+    callback mueve-canal(int, int);
+    callback cambia-orden();
+    callback pon-puente(string);
+    callback pon-compartir(bool);
+    callback busca-viark();
+    callback pon-ip(string);
+    callback pon-xmltv(string);
+    callback pon-abiertos(bool);
+    callback pon-hardware(bool);
+    callback escanea-guia();
+    callback pide-diagnostico();
+    callback guarda-diagnostico();
+    callback abre-panel(Panel);
+}

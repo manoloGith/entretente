@@ -1,0 +1,139 @@
+import "fuentes/Barlow-Regular.ttf";
+import "fuentes/Barlow-Medium.ttf";
+import "fuentes/Barlow-SemiBold.ttf";
+import "fuentes/BarlowCondensed-SemiBold.ttf";
+
+export enum Panel { ninguno, canales, guia, mando, ajustes }
+export enum Conexion { buscando, conectando, conectado, nada }
+
+export struct CanalUi {
+    numero: int, nombre: string, radio: bool, hd: bool, codificado: bool, favorito: bool,
+    ahora: string, avance: float, luego: string,
+}
+export struct ProgramaUi { titulo: string, ini: int, fin: int, genero: int }
+export struct FilaGuia { numero: int, nombre: string, programas: [ProgramaUi] }
+
+export global Tono {
+    out property <color> noche: #0a111c;
+    out property <color> panel: #101b2bf2;
+    out property <color> alzado: #1b2a40;
+    out property <color> linea: #26374f;
+    out property <color> tinta: #edf2f8;
+    out property <color> suave: #93a6bd;
+    // El ámbar del visor de un receptor de sobremesa.
+    out property <color> visor: #ffb224;
+    out property <color> alerta: #ff7a66;
+    out property <string> cifras: "Barlow Condensed";
+    pure public function genero(g: int) -> color {
+        g == 1 ? #7f6bd6 : g == 2 ? #4a8fd0 : g == 3 ? #c76a9b : g == 4 ? #3fa36c : g == 5 ? #d98a3d :
+        g == 6 ? #b5588a : g == 9 ? #3f9fa3 : g == 10 ? #a3914a : #4d617c
+    }
+}
+
+export component Texto inherits Text {
+    color: Tono.tinta;
+    font-size: 16px;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+export component Icono inherits Image {
+    in property <length> lado: 22px;
+    width: lado;
+    height: lado;
+    colorize: Tono.tinta;
+}
+
+export component Boton inherits Rectangle {
+    in property <string> texto;
+    in property <image> icono;
+    in property <bool> con-icono: true;
+    in property <bool> marcado;
+    in property <bool> compacto;
+    in property <bool> foco;
+    callback pulsado;
+    height: 48px;
+    min-width: 48px;
+    border-radius: 10px;
+    border-width: foco ? 2px : 0px;
+    border-color: marcado ? Tono.tinta : Tono.visor;
+    background: marcado ? Tono.visor : t.pressed ? Tono.linea : t.has-hover ? Tono.alzado : Tono.alzado.transparentize(35%);
+    horizontal-stretch: 0;
+    accessible-role: button;
+    accessible-label: texto;
+    accessible-action-default => { pulsado(); }
+    HorizontalLayout {
+        padding-left: 13px;
+        padding-right: 13px;
+        spacing: 9px;
+        alignment: center;
+        if root.con-icono: VerticalLayout {
+            alignment: center;
+            Icono { source: root.icono; colorize: root.marcado ? Tono.noche : Tono.tinta; }
+        }
+        if !root.compacto && root.texto != "": Texto {
+            text: root.texto;
+            font-weight: 500;
+            overflow: clip;
+            color: root.marcado ? Tono.noche : Tono.tinta;
+        }
+    }
+    t := TouchArea { clicked => { root.pulsado(); } }
+}
+
+export component Barra inherits Rectangle {
+    in property <float> valor;
+    height: 3px;
+    border-radius: 1.5px;
+    background: Tono.linea;
+    Rectangle {
+        x: 0;
+        width: parent.width * clamp(root.valor, 0, 1);
+        border-radius: 1.5px;
+        background: Tono.visor;
+    }
+}
+
+export component Campo inherits Rectangle {
+    in-out property <string> texto <=> e.text;
+    in property <string> pista;
+    in property <image> icono;
+    in property <bool> con-icono;
+    in property <InputType> tipo;
+    in property <bool> resaltado;
+    callback aceptado(string);
+    callback cambiado(string);
+    out property <bool> con-foco: e.has-focus;
+    public function enfoca() { e.focus(); }
+    height: 46px;
+    border-radius: 10px;
+    background: Tono.noche;
+    border-width: e.has-focus || resaltado ? 2px : 1px;
+    border-color: e.has-focus || resaltado ? Tono.visor : Tono.linea;
+    HorizontalLayout {
+        padding-left: 13px;
+        padding-right: 13px;
+        spacing: 9px;
+        if root.con-icono: VerticalLayout {
+            alignment: center;
+            Icono { lado: 18px; source: root.icono; colorize: Tono.suave; }
+        }
+        Rectangle {
+            clip: true;
+            Texto { width: 100%; height: 100%; text: root.pista; color: Tono.suave; visible: e.text == ""; }
+            e := TextInput {
+                width: 100%;
+                height: 100%;
+                single-line: true;
+                font-size: 16px;
+                color: Tono.tinta;
+                selection-background-color: Tono.visor.transparentize(60%);
+                vertical-alignment: center;
+                input-type: root.tipo;
+                accessible-label: root.pista;
+                edited => { root.cambiado(self.text); }
+                accepted => { root.aceptado(self.text); }
+            }
+        }
+    }
+}
