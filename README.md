@@ -9,8 +9,9 @@ App de televisión para **Windows** y **Android** (móvil, tableta y Android TV)
 * Mando a distancia del receptor.
 * Se puede ver fuera de casa con Tailscale.
 
-El candado de la lista es la marca que trae cada canal en el Viark, y a veces está desfasada. La app
-pide el canal igualmente y muestra lo que el receptor envíe. No descifra nada: si llega codificado, lo dice.
+La app reproduce los canales **sin cifrar**. Los de pago se ven en la tele conectada al Viark, pero el
+receptor los manda cifrados por la red y la app no los descifra. El candado de la lista es la marca que
+trae cada canal; si está desfasada y el canal llega sin cifrar, se ve igualmente.
 
 ## Instalar
 

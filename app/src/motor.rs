@@ -526,7 +526,7 @@ impl Motor {
                         cifrado.store(true, Relaxed);
                         tx = None;
                         anota(format!("{}: {cerrados} de {vistos} paquetes cifrados", c.nombre));
-                        en_ui(|v| v.falla("El Viark envía este canal codificado, así que no se puede ver en la app. Puedes ponerlo en la tele desde Mando."));
+                        en_ui(|v| v.falla("El Viark manda este canal cifrado por la red. Solo se puede ver en la tele conectada a él."));
                     }
                 }
                 if let Some(tx) = &tx {
@@ -634,7 +634,8 @@ impl Motor {
         self.escaneando.store(true, Relaxed);
         self.despertar.store(true, Relaxed);
         let favs: HashSet<String> = self.ajustes.lock().unwrap().favoritos.iter().cloned().collect();
-        let mut cs: Vec<Canal> = self.canales.lock().unwrap().iter().filter(|c| !c.codificado && !c.bloqueado).cloned().collect();
+        let mut cs: Vec<Canal> = self.canales.lock().unwrap().iter().filter(|c| !c.bloqueado).cloned().collect();
+        // La guía viaja sin cifrar, también la de los canales con candado.
         cs.sort_by_key(|c| (!favs.contains(&c.id), c.radio, c.numero));
         let mut vistos = HashSet::new();
         cs.retain(|c| vistos.insert((c.satelite(), c.transpondedor())));
