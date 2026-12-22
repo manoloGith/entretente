@@ -56,6 +56,7 @@ export global Puente {
     in property <bool> compartir;
     in property <bool> solo-abiertos;
     in property <bool> hardware;
+    in property <bool> cambia-tele;
     in property <string> diagnostico;
     in property <string> version;
     in property <bool> movil;
@@ -88,6 +89,7 @@ export global Puente {
     callback pon-xmltv(string);
     callback pon-abiertos(bool);
     callback pon-hardware(bool);
+    callback pon-cambia-tele(bool);
     callback escanea-guia();
     callback pide-diagnostico();
     callback guarda-diagnostico();

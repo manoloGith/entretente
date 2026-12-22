@@ -6,16 +6,18 @@ use crate::{en_ui, Conexion};
 use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering::Relaxed};
 use std::sync::mpsc::{channel, sync_channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use viark_nucleo::canales::{satelites, url_satip, Canal, Transpondedor};
+use viark_nucleo::canales::{cuenta_cifrados, satelites, url_satip, Canal, Forma, Transpondedor};
 use viark_nucleo::epg::Guia;
 use viark_nucleo::protocolo::{peticion, Cliente, Fallo, AVISO_CANAL, AVISO_LISTA, PUERTO};
 use viark_nucleo::registro::anota;
 use viark_nucleo::puente::{self, Destino, Hola, Servidor};
 use viark_nucleo::{ahora, buscar, eit, satip, xmltv};
+
+const FORMAS: [Forma; 3] = [Forma::ConGuia, Forma::Oficial, Forma::Generica];
 
 pub enum Orden {
     Ver(Canal),
@@ -47,6 +49,8 @@ pub struct Motor {
     busca_ya: AtomicBool,
     pub cuadro: Mutex<Option<crate::video::Imagen>>,
     pub movil: bool,
+    /// Índice en FORMAS de la petición que aceptó este receptor.
+    forma: AtomicUsize,
     /// Por dónde se llega al Viark: None si es directo.
     via: Mutex<Option<SocketAddr>>,
     destino: Destino,
@@ -82,6 +86,7 @@ impl Motor {
             busca_ya: AtomicBool::new(false),
             cuadro: Default::default(),
             movil,
+            forma: AtomicUsize::new(0),
             via: Default::default(),
             destino: Default::default(),
             servidor: Default::default(),
@@ -418,8 +423,47 @@ impl Motor {
         }
     }
 
-    fn url(&self, c: &Canal, con_guia: bool) -> Result<String, String> {
+    fn url(&self, c: &Canal, forma: Forma) -> Result<String, String> {
         let x = self.cliente().ok_or("El Viark no está conectado")?;
+        match x.prepara_video(&c.id, c.radio) {
+            Ok(Some(u)) if forma != Forma::Generica => return Ok(u),
+            Ok(_) => {}
+            Err(e @ Fallo::Rechazo(_, 9 | 16)) => return Err(e.to_string()),
+            Err(e) => anota(format!("1009: {e}")),
+        }
+        let t = self.tps.lock().unwrap().get(&c.transpondedor()).cloned();
+        let t = t.ok_or("El Viark no ha dicho en qué frecuencia está este canal")?;
+        anota(format!("{c:?} en {t:?}"));
+        Ok(url_satip(&x.ip.to_string(), c, &t, forma))
+    }
+
+    /// Pone el canal en la tele si la frecuencia no es la que está viendo.
+    ///
+    /// El Viark SAT 4K tiene un solo sintonizador: por red únicamente envía
+    /// canales de la frecuencia activa y al resto contesta 907 o no manda nada.
+    fn acompana_tele(&self, c: &Canal, para: &AtomicBool) -> Result<(), String> {
+        let x = self.cliente().ok_or("El Viark no está conectado")?;
+        self.enciende(&x)?;
+        if !self.ajustes.lock().unwrap().cambia_tele {
+            return Ok(());
+        }
+        let actual = x.canal_actual().ok().flatten();
+        let cs = self.canales.lock().unwrap().clone();
+        if actual.and_then(|id| cs.iter().find(|o| o.id == id)).is_some_and(|o| o.junto_a(c)) {
+            return Ok(());
+        }
+        x.sintoniza(&c.id, c.radio).map_err(|e| e.to_string())?;
+        anota(format!("la tele pasa a {}", c.nombre));
+        for _ in 0..20 {
+            if para.load(Relaxed) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        Ok(())
+    }
+
+    fn enciende(&self, x: &Cliente) -> Result<(), String> {
         if x.encendido() == Some(false) {
             if !self.despertar.swap(false, Relaxed) {
                 return Err("El Viark está en reposo. Elige un canal para encenderlo".into());
@@ -430,22 +474,19 @@ impl Motor {
             r.map_err(|e| e.to_string())?;
         }
         self.despertar.store(false, Relaxed);
-        match x.prepara_video(&c.id, c.radio) {
-            Ok(Some(u)) if con_guia => return Ok(u),
-            Ok(_) => {}
-            Err(e @ Fallo::Rechazo(_, 9 | 16)) => return Err(e.to_string()),
-            Err(e) => anota(format!("1009: {e}")),
-        }
-        let t = self.tps.lock().unwrap().get(&c.transpondedor()).cloned();
-        let t = t.ok_or("El Viark no ha dicho en qué frecuencia está este canal")?;
-        Ok(url_satip(&x.ip.to_string(), c, &t, con_guia))
+        Ok(())
     }
 
     fn ve(self: &Arc<Self>, c: &Canal, para: &Arc<AtomicBool>) {
-        let mut con_guia = true;
+        let primera = self.forma.load(Relaxed);
+        let mut forma = primera;
+        let mut en_tele = false;
+        if let Err(e) = self.acompana_tele(c, para) {
+            return en_ui(move |v| v.falla(&e));
+        }
         let mut cortes = 0;
         while !para.load(Relaxed) {
-            let url = match self.url(c, con_guia) {
+            let url = match self.url(c, FORMAS[forma]) {
                 Ok(u) => u,
                 Err(e) => return en_ui(move |v| v.falla(&e)),
             };
@@ -459,17 +500,38 @@ impl Motor {
             let (tx, rx) = sync_channel::<Vec<u8>>(6000);
             let m = self.clone();
             let p = para.clone();
+            let cifrado = Arc::new(AtomicBool::new(false));
+            let ci = cifrado.clone();
             let rep = Reproductor::arranca(rx, op, move |e| {
-                if !p.load(Relaxed) {
+                if !p.load(Relaxed) && !ci.load(Relaxed) {
                     m.evento(e)
                 }
             });
             *self.pista.lock().unwrap() = rep.pista.clone();
             let mut lector = eit::Lector::default();
             let ini = Instant::now();
+            let mut tx = Some(tx);
+            let (mut vistos, mut cerrados) = (0, 0);
             let r = self.recibe(&url, para, |ts| {
+                if vistos == 0 {
+                    // Esta manera de pedirlo funciona: se empieza por ella la próxima vez.
+                    self.forma.store(forma, Relaxed);
+                }
                 self.lee_guia(&mut lector, ts, c);
-                tx.try_send(ts.to_vec()).ok();
+                if vistos < 3000 {
+                    let (n, k) = cuenta_cifrados(ts);
+                    vistos += n.max(1);
+                    cerrados += k;
+                    if vistos >= 3000 && cerrados * 10 > vistos * 6 {
+                        cifrado.store(true, Relaxed);
+                        tx = None;
+                        anota(format!("{}: {cerrados} de {vistos} paquetes cifrados", c.nombre));
+                        en_ui(|v| v.falla("El Viark envía este canal codificado, así que no se puede ver en la app. Puedes ponerlo en la tele desde Mando."));
+                    }
+                }
+                if let Some(tx) = &tx {
+                    tx.try_send(ts.to_vec()).ok();
+                }
             });
             drop(tx);
             drop(rep);
@@ -478,13 +540,36 @@ impl Motor {
             }
             match r {
                 Ok(true) => return,
-                Ok(false) if con_guia => {
-                    anota("sin datos; se repite con la petición mínima");
-                    con_guia = false;
+                // Rechazado o sin datos: se prueba de otra manera antes de rendirse.
+                Ok(false) | Err(_) if (r.is_ok() || r.as_ref().is_err_and(satip::es_rechazo)) => {
+                    let e = r.err().map(|e| e.to_string());
+                    anota(format!("{:?} no sirve para {}", FORMAS[forma], c.nombre));
+                    if !en_tele && forma + 1 < FORMAS.len() {
+                        forma += 1;
+                        continue;
+                    }
+                    // Aun en la misma frecuencia puede exigir que sea el canal puesto.
+                    if !en_tele && self.ajustes.lock().unwrap().cambia_tele {
+                        en_tele = true;
+                        forma = primera.max(1);
+                        if let Some(x) = self.cliente() {
+                            match x.sintoniza(&c.id, c.radio) {
+                                Ok(()) => {
+                                    anota("se pone el canal en la tele y se repite");
+                                    std::thread::sleep(Duration::from_millis(2500));
+                                    continue;
+                                }
+                                Err(e) => anota(format!("sintonizar: {e}")),
+                            }
+                        }
+                    }
+                    let t = match e {
+                        Some(e) => format!("El Viark no quiere enviar este canal ({e}). Si la tele está en otro canal, activa «Cambiar la tele si hace falta». En Ajustes, «Ver diagnóstico» guarda los detalles."),
+                        None => "El Viark no envía la imagen de este canal. Puede que no llegue la señal o que el cortafuegos de este equipo no deje entrar a Viark TV.".into(),
+                    };
+                    return en_ui(move |v| v.falla(&t));
                 }
-                Ok(false) => {
-                    return en_ui(|v| v.falla("El Viark no envía la imagen de este canal. Puede que no llegue la señal o que esté usando el sintonizador para otra cosa."))
-                }
+                Ok(false) => return,
                 Err(e) => {
                     anota(format!("vídeo: {e}"));
                     if ini.elapsed() > Duration::from_secs(60) {
@@ -555,10 +640,19 @@ impl Motor {
         cs.retain(|c| vistos.insert((c.satelite(), c.transpondedor())));
         let total = cs.len();
         let mut fin = "Guía al día.".to_string();
+        let previo = self.cliente().and_then(|x| x.canal_actual().ok().flatten());
         for (i, c) in cs.iter().enumerate() {
-            let t = format!("Recogiendo la guía: {} de {total}, unos {} min", i + 1, ((total - i) * 14).div_ceil(60));
+            let t = format!("Recogiendo la guía: {} de {total}, unos {} min", i + 1, ((total - i) * 17).div_ceil(60));
             en_ui(move |v| v.pon_tarea(&t, true));
-            let url = match self.url(c, true) {
+            if let Err(e) = self.acompana_tele(c, para) {
+                if self.cliente().is_none() {
+                    fin = e;
+                    break;
+                }
+                anota(format!("guía de {}: {e}", c.nombre));
+                continue;
+            }
+            let url = match self.url(c, FORMAS[self.forma.load(Relaxed)]) {
                 Ok(u) => u,
                 Err(e) => {
                     fin = e;
@@ -584,6 +678,11 @@ impl Motor {
         }
         if let Some(x) = self.cliente() {
             x.para_video();
+            // La tele vuelve a lo que estuviera viendo.
+            let cs = self.canales.lock().unwrap().clone();
+            if let Some(o) = previo.and_then(|id| cs.iter().find(|o| o.id == id)) {
+                x.sintoniza(&o.id, o.radio).ok();
+            }
         }
         self.escaneando.store(false, Relaxed);
         self.guarda_guia();

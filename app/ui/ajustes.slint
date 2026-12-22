@@ -50,7 +50,7 @@ export component Ajustes inherits Rectangle {
     callback cierra;
     out property <bool> escribiendo: ip.con-foco || casa.con-foco || xml.con-foco;
     property <bool> verdiag;
-    public function mueve(d: int) { foco = clamp(foco + d, 0, 9); if (Puente.movil && foco == 4) { foco += d; } acompana(); }
+    public function mueve(d: int) { foco = clamp(foco + d, 0, 10); if (Puente.movil && foco == 5) { foco += d; } acompana(); }
     function acompana() {
         sv.content-y = clamp(-(foco - 2) * 90px, min(0px, sv.visible-height - sv.content-height), 0px);
     }
@@ -59,12 +59,13 @@ export component Ajustes inherits Rectangle {
         else if (foco == 1) { ip.enfoca(); }
         else if (foco == 2) { Puente.pon-abiertos(!Puente.solo-abiertos); }
         else if (foco == 3) { Puente.pon-hardware(!Puente.hardware); }
-        else if (foco == 4) { Puente.pon-compartir(!Puente.compartir); }
-        else if (foco == 5) { casa.enfoca(); }
-        else if (foco == 6) { Puente.escanea-guia(); }
-        else if (foco == 7) { xml.enfoca(); }
-        else if (foco == 8) { Puente.pon-xmltv(xml.texto); }
-        else if (foco == 9) { Puente.pide-diagnostico(); verdiag = true; }
+        else if (foco == 4) { Puente.pon-cambia-tele(!Puente.cambia-tele); }
+        else if (foco == 5) { Puente.pon-compartir(!Puente.compartir); }
+        else if (foco == 6) { casa.enfoca(); }
+        else if (foco == 7) { Puente.escanea-guia(); }
+        else if (foco == 8) { xml.enfoca(); }
+        else if (foco == 9) { Puente.pon-xmltv(xml.texto); }
+        else if (foco == 10) { Puente.pide-diagnostico(); verdiag = true; }
     }
     background: Tono.panel;
     TouchArea { }
@@ -101,8 +102,9 @@ export component Ajustes inherits Rectangle {
             Boton { foco: root.foco == 0; texto: "Buscar el Viark de nuevo"; icono: @image-url("iconos/refresh-cw.svg"); pulsado => { Puente.busca-viark(); } }
             Texto { text: "Dirección fija del Viark (normalmente no hace falta)"; font-size: 14px; color: Tono.suave; wrap: word-wrap; }
             ip := Campo { texto <=> Puente.ip; pista: "Automática"; resaltado: root.foco == 1; aceptado(t) => { Puente.pon-ip(t); root.cierra-campo(); } }
-            Interruptor { titulo: "Solo canales en abierto"; nota: "Oculta los codificados, que no se pueden ver en la app."; puesto: Puente.solo-abiertos; foco: root.foco == 2; cambia(v) => { Puente.pon-abiertos(v); } }
+            Interruptor { titulo: "Solo canales en abierto"; nota: "Oculta los que el Viark tiene marcados con candado."; puesto: Puente.solo-abiertos; foco: root.foco == 2; cambia(v) => { Puente.pon-abiertos(v); } }
             Interruptor { titulo: "Aceleración de vídeo"; nota: "Quítala si la imagen sale mal o se congela."; puesto: Puente.hardware; foco: root.foco == 3; cambia(v) => { Puente.pon-hardware(v); } }
+            Interruptor { titulo: "Cambiar la tele si hace falta"; nota: "El Viark tiene un solo sintonizador: para ver aquí un canal de otra frecuencia, la tele tiene que cambiar también."; puesto: Puente.cambia-tele; foco: root.foco == 4; cambia(v) => { Puente.pon-cambia-tele(v); } }
             Texto { text: "Fuera de casa, con Tailscale"; font-size: 18px; font-weight: 600; }
             Texto {
                 text: "Necesitas un ordenador encendido en casa con Tailscale y esta app compartiendo el Viark." + (Puente.movil ? "" : " Activa aquí abajo el que vaya a hacerlo.");
@@ -111,18 +113,18 @@ export component Ajustes inherits Rectangle {
             if !Puente.movil: Interruptor {
                 titulo: "Compartir el Viark desde este ordenador";
                 nota: Puente.compartir ? Puente.puente-estado : "Para verlo desde fuera en tus otros dispositivos.";
-                puesto: Puente.compartir; foco: root.foco == 4; cambia(v) => { Puente.pon-compartir(v); }
+                puesto: Puente.compartir; foco: root.foco == 5; cambia(v) => { Puente.pon-compartir(v); }
             }
             Texto { text: "Dirección Tailscale del ordenador de casa. Se rellena sola si abres la app en casa mientras comparte."; font-size: 14px; color: Tono.suave; wrap: word-wrap; }
-            casa := Campo { texto <=> Puente.puente; pista: "100.x.y.z o nombre del equipo"; resaltado: root.foco == 5; aceptado(t) => { Puente.pon-puente(t); root.cierra-campo(); } }
+            casa := Campo { texto <=> Puente.puente; pista: "100.x.y.z o nombre del equipo"; resaltado: root.foco == 6; aceptado(t) => { Puente.pon-puente(t); root.cierra-campo(); } }
             Texto { text: "Guía de programación"; font-size: 18px; font-weight: 600; }
             Texto { text: "Recogerla de la antena recorre los satélites y tarda unos minutos. Mientras, el Viark puede cambiar lo que se ve en la tele."; font-size: 14px; color: Tono.suave; wrap: word-wrap; }
-            Boton { foco: root.foco == 6; texto: Puente.escaneando ? "Parar" : "Recoger guía de la antena"; icono: @image-url("iconos/satellite.svg"); pulsado => { Puente.escanea-guia(); } }
+            Boton { foco: root.foco == 7; texto: Puente.escaneando ? "Parar" : "Recoger guía de la antena"; icono: @image-url("iconos/satellite.svg"); pulsado => { Puente.escanea-guia(); } }
             if Puente.tarea != "": Texto { text: Puente.tarea; color: Tono.visor; font-size: 15px; wrap: word-wrap; }
             Texto { text: "Guía de internet en formato XMLTV (opcional)"; font-size: 14px; color: Tono.suave; wrap: word-wrap; }
-            xml := Campo { texto <=> Puente.xmltv; pista: "https://…/guia.xml.gz"; resaltado: root.foco == 7; aceptado(t) => { Puente.pon-xmltv(t); root.cierra-campo(); } }
-            Boton { foco: root.foco == 8; texto: "Guardar y descargar"; con-icono: false; pulsado => { Puente.pon-xmltv(xml.texto); } }
-            Boton { foco: root.foco == 9; texto: "Ver diagnóstico"; con-icono: false; pulsado => { Puente.pide-diagnostico(); root.verdiag = true; } }
+            xml := Campo { texto <=> Puente.xmltv; pista: "https://…/guia.xml.gz"; resaltado: root.foco == 8; aceptado(t) => { Puente.pon-xmltv(t); root.cierra-campo(); } }
+            Boton { foco: root.foco == 9; texto: "Guardar y descargar"; con-icono: false; pulsado => { Puente.pon-xmltv(xml.texto); } }
+            Boton { foco: root.foco == 10; texto: "Ver diagnóstico"; con-icono: false; pulsado => { Puente.pide-diagnostico(); root.verdiag = true; } }
             if root.verdiag: Rectangle {
                 background: Tono.noche;
                 border-radius: 10px;

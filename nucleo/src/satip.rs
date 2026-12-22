@@ -13,6 +13,14 @@ fn mal(t: impl Into<String>) -> io::Error {
     io::Error::other(t.into())
 }
 
+/// El receptor entendió la petición pero no la acepta: vale la pena pedirlo de otra forma.
+pub fn rechazo(t: String) -> io::Error {
+    io::Error::new(io::ErrorKind::PermissionDenied, t)
+}
+pub fn es_rechazo(e: &io::Error) -> bool {
+    e.kind() == io::ErrorKind::PermissionDenied
+}
+
 struct Rtsp {
     s: TcpStream,
     resto: Vec<u8>,
@@ -51,7 +59,9 @@ impl Rtsp {
                 continue; // contestación tardía a una petición anterior
             }
             if estado.split(' ').nth(1) != Some("200") {
-                return Err(mal(format!("el Viark contestó «{estado}» a {metodo}")));
+                let t = format!("el Viark contestó «{estado}» a {metodo}");
+                anota(t.clone());
+                return Err(rechazo(t));
             }
             return Ok(campos);
         }
@@ -156,6 +166,18 @@ pub fn recibe(url: &str, para: &Arc<AtomicBool>, mut entrega: impl FnMut(&[u8]))
         .unwrap_or(30)
         .clamp(6, 60);
     r.sesion = sesion.split(';').next().map(|s| s.trim().to_string());
+    let control = match c.get("com.ses.streamid") {
+        Some(id) => format!("rtsp://{ip}:{puerto}/stream={id}"),
+        None => url.to_string(),
+    };
+    // Engancharse a la frecuencia puede llevarle varios segundos.
+    r.s.set_read_timeout(Some(Duration::from_secs(12)))?;
+    if let Err(e) = r.pide("PLAY", &control, "") {
+        // Sin despedirse, la sesión fallida seguiría ocupando el sintonizador.
+        r.s.set_read_timeout(Some(Duration::from_millis(1200))).ok();
+        r.pide("TEARDOWN", &control, "").ok();
+        return Err(e);
+    }
     // Un paquete de salida abre el paso en cortafuegos como el de Windows.
     let servidor: Option<u16> = c
         .get("transport")
@@ -166,12 +188,8 @@ pub fn recibe(url: &str, para: &Arc<AtomicBool>, mut entrega: impl FnMut(&[u8]))
         rtp.send_to(&[0x80, 0, 0, 0], (ip, p)).ok();
         rtcp.send_to(&[0x80, 201, 0, 1, 0, 0, 0, 0], (ip, p.saturating_add(1))).ok();
     }
-    let control = match c.get("com.ses.streamid") {
-        Some(id) => format!("rtsp://{ip}:{puerto}/stream={id}"),
-        None => url.to_string(),
-    };
-    r.pide("PLAY", &control, "")?;
 
+    r.s.set_read_timeout(Some(Duration::from_secs(6)))?;
     // La recepción va en su propio hilo: si quien consume se entretiene, no se
     // pierden paquetes, que en pantalla se verían como bloques.
     let fin = AtomicBool::new(false);
@@ -202,8 +220,9 @@ pub fn recibe(url: &str, para: &Arc<AtomicBool>, mut entrega: impl FnMut(&[u8]))
             if latido.elapsed() > Duration::from_secs(plazo / 2) {
                 latido = Instant::now();
                 // Sin esto el receptor corta a los 40 segundos.
-                if let Err(e) = r.pide("OPTIONS", &control, "") {
-                    break Err(e);
+                match r.pide("OPTIONS", "*", "") {
+                    Err(e) if !es_rechazo(&e) => break Err(e),
+                    _ => {}
                 }
             }
         };

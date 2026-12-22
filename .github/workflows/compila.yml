@@ -39,13 +39,12 @@ jobs:
       - name: Paquete
         shell: bash
         run: |
-          mkdir -p ViarkTV/licencias salida
+          mkdir -p ViarkTV/licencias
           cp target/release/viark-tv.exe target/release/viark-puente.exe ViarkTV/
           cp ffmpeg-win/bin/{avcodec,avformat,avfilter,avutil,swresample,swscale}-*.dll ViarkTV/
           cp ffmpeg-win/LICENSE.txt ViarkTV/licencias/FFmpeg.txt
           cp app/ui/fuentes/OFL.txt ViarkTV/licencias/Barlow.txt
           cp app/ui/iconos/LICENSE ViarkTV/licencias/Lucide.txt
-          7z a salida/ViarkTV-windows.zip ViarkTV >/dev/null
       - name: Arranca en una carpeta limpia
         shell: bash
         run: |
@@ -56,16 +55,11 @@ jobs:
           test -f ../datos/ajustes.json
           tasklist | grep -i viark-tv
           taskkill //F //IM viark-tv.exe
-      - name: Instalador
-        shell: pwsh
-        run: |
-          choco install innosetup -y --no-progress | Select-Object -Last 3
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q windows\instalador.iss
-          if (-not (Test-Path salida\ViarkTV-instalador.exe)) { exit 1 }
+      # Portable: descomprimir y abrir viark-tv.exe, sin instalar nada.
       - uses: actions/upload-artifact@v4
         with:
-          name: ViarkTV-windows
-          path: salida/*
+          name: ViarkTV-windows-portable
+          path: ViarkTV
 
   android:
     runs-on: ubuntu-latest

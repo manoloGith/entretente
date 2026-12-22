@@ -237,6 +237,7 @@ fn video(mut s: TcpStream, url: &str, apaga: &Arc<AtomicBool>) -> io::Result<()>
     let empezado = escritor.join().unwrap_or(true);
     if !empezado {
         match r {
+            Err(e) if satip::es_rechazo(&e) => writeln!(s, "RECHAZO {e}").ok(),
             Err(e) => writeln!(s, "ERROR {e}").ok(),
             Ok(_) => writeln!(s, "NADA").ok(),
         };
@@ -302,6 +303,7 @@ pub fn recibe(dir: SocketAddr, url: &str, para: &Arc<AtomicBool>, mut entrega: i
         match contesta(&mut s)?.as_str() {
             "OK" => {}
             "NADA" => return Ok(false),
+            t if t.starts_with("RECHAZO ") => return Err(satip::rechazo(t[8..].to_string())),
             t => return Err(io::Error::other(t.trim_start_matches("ERROR ").to_string())),
         }
         s.set_read_timeout(Some(Duration::from_secs(10)))?;

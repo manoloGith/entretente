@@ -397,10 +397,6 @@ impl Vista {
         self.motor.cambia(|a| a.ultimo_canal = c.id.clone());
         self.actual = Some(c.clone());
         self.pon_actual();
-        if c.codificado {
-            self.motor.ordena(Orden::Para);
-            return self.falla("Este canal está codificado y la app solo muestra canales en abierto. Puedes ponerlo en la tele desde Mando.");
-        }
         if c.bloqueado {
             self.motor.ordena(Orden::Para);
             return self.falla("Este canal está bloqueado con contraseña en el Viark.");
@@ -753,6 +749,12 @@ fn enlaza(app: &App) {
             v.filtra();
         })
     });
+    p.on_pon_cambia_tele(|b| {
+        con_vista(|v| {
+            v.p().set_cambia_tele(b);
+            v.motor.cambia(|a| a.cambia_tele = b);
+        })
+    });
     p.on_pon_hardware(|b| {
         con_vista(|v| {
             v.p().set_hardware(b);
@@ -800,6 +802,7 @@ fn abre(dir: std::path::PathBuf, movil: bool) -> Result<(), slint::PlatformError
         p.set_compartir(a.compartir);
         p.set_solo_abiertos(a.solo_abiertos);
         p.set_hardware(a.hardware);
+        p.set_cambia_tele(a.cambia_tele);
         p.set_volumen(a.volumen);
     }
     motor.volumen.store((p.get_volumen() * p.get_volumen()).to_bits(), Relaxed);

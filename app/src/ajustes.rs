@@ -30,6 +30,8 @@ pub struct Ajustes {
     /// Este ordenador es el puente.
     pub compartir: bool,
     pub solo_abiertos: bool,
+    /// Permite cambiar el canal de la tele si el Viark no lo envía de otro modo.
+    pub cambia_tele: bool,
     pub hardware: bool,
     pub ultimo_canal: String,
     pub volumen: f32,
@@ -50,6 +52,7 @@ impl Default for Ajustes {
             puente: String::new(),
             compartir: false,
             solo_abiertos: false,
+            cambia_tele: true,
             hardware: true,
             ultimo_canal: String::new(),
             volumen: 1.0,

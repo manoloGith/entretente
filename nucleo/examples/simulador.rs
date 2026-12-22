@@ -153,6 +153,7 @@ fn rtsp(s: TcpStream) -> std::io::Result<()> {
     let para = Arc::new(AtomicBool::new(false));
     let (mut prog, mut puerto) = (0usize, 0u16);
     let mut salida = None;
+    let mut con_guia = false;
     let r = (|| loop {
         let mut cab = vec![];
         loop {
@@ -166,16 +167,27 @@ fn rtsp(s: TcpStream) -> std::io::Result<()> {
         }
         println!("{}", cab[0]);
         let campo = |c: &str| cab.iter().find_map(|l| l.strip_prefix(c)).unwrap_or("").to_string();
+        // Como el receptor real: con un solo sintonizador, lo que va en otra
+        // frecuencia se rechaza (vertical) o se acepta sin mandar nada (horizontal).
+        let play = cab[0].starts_with("PLAY");
+        let otra = prog % 4 != ACTUAL.load(Ordering::Relaxed) % 4;
+        // El canal 5, además, no admite el PID 18.
+        let caprichoso = play && ((prog == 4 && con_guia) || (otra && prog % 2 == 1));
+        if caprichoso {
+            write!(w, "RTSP/1.0 907 Ali Rtsp reqeuset Server response\r\nCSeq: {}\r\n\r\n", campo("CSeq:").trim())?;
+            continue;
+        }
         let mut extra = String::new();
         if cab[0].starts_with("SETUP") {
             let num = |t: &str, k: &str| t.split(k).nth(1).and_then(|p| p.split(|c: char| !c.is_ascii_digit()).next()).and_then(|p| p.parse().ok());
+            con_guia = cab[0].contains(",18 ");
             prog = num(&cab[0], "prognumber=").unwrap_or(30000usize) - 30000;
             puerto = num(&campo("Transport:"), "client_port=").unwrap_or(0usize) as u16;
             let u = UdpSocket::bind("0.0.0.0:5004").or_else(|_| UdpSocket::bind("0.0.0.0:0"))?;
             let sp = u.local_addr()?.port();
             salida = Some(u);
             extra = format!("Session: 12345678;timeout=30\r\ncom.ses.streamID: 1\r\nTransport: RTP/AVP;unicast;client_port={puerto}-{};server_port={sp}-{}\r\n", puerto + 1, sp + 1);
-        } else if cab[0].starts_with("PLAY") {
+        } else if play && !otra {
             let p = para.clone();
             let u = salida.take().unwrap();
             std::thread::spawn(move || emite(u, (ip, puerto).into(), prog, p));
