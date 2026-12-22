@@ -9,7 +9,7 @@ adb shell input keyevent DPAD_DOWN; sleep 1; adb shell input keyevent DPAD_CENTE
 sleep 25; adb exec-out screencap -p > capturas/2-canal.png
 adb logcat -d > capturas/logcat.txt
 grep -E "RTSP|SETUP|PLAY|control" capturas/simulador.txt | head
-grep -iE "viark|FATAL|slint|RustStdoutStderr" capturas/logcat.txt | tail -60
+grep -iE "viark|FATAL|slint|RustStdoutStderr" capturas/logcat.txt | grep -vE "ActivityManager|WindowManager|AppFetcher|AppIndexer|IconCache|GraphicsEnv|CollectorType|CPU variant" | tail -60
 # En el registro, para poder verlas sin descargar nada.
 for f in 1-lista 2-canal; do
   ffmpeg -loglevel error -y -i capturas/$f.png -vf scale=400:-2 -q:v 6 capturas/$f.jpg && echo "CAPTURA $f $(base64 -w0 capturas/$f.jpg)"

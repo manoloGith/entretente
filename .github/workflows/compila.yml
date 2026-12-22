@@ -109,7 +109,15 @@ jobs:
             t=$([ $abi = arm64-v8a ] && echo aarch64-linux-android || echo arm-linux-androideabi)
             $bin/bin/llvm-readelf -d $destino/libviark_tv.so | grep NEEDED
             if $bin/bin/llvm-readelf -d $destino/libviark_tv.so | grep -q 'libc++_shared'; then
-              cp $bin/sysroot/usr/lib/$t/libc++_shared.so $destino/
+              # Skia viene compilado con un NDK más nuevo y necesita su libc++.
+              nuevo=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)
+              cp $nuevo/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/$t/libc++_shared.so $destino/
+              chmod u+w $destino/libc++_shared.so
+              $bin/bin/llvm-strip $destino/libc++_shared.so
+              # Todo símbolo de C++ que falte haría que la app no abriera.
+              $bin/bin/llvm-nm -D --undefined-only $destino/libviark_tv.so | awk '{print $NF}' | sed 's/@.*//' | grep '^_ZN.*__ndk1' | sort -u > /tmp/faltan
+              $bin/bin/llvm-nm -D --defined-only $destino/libc++_shared.so | awk '{print $NF}' | sed 's/@.*//' | sort -u > /tmp/hay
+              comm -23 /tmp/faltan /tmp/hay | tee /tmp/dif; [ ! -s /tmp/dif ]
             fi
             $bin/bin/llvm-nm -D --defined-only $destino/libviark_tv.so | grep -E 'ANativeActivity_onCreate'
             ls -la $destino
