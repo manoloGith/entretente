@@ -77,7 +77,14 @@ jobs:
           ls "$ANDROID_HOME/ndk"
           ndk=$(ls -d "$ANDROID_HOME"/ndk/2[78].* | sort -V | tail -1)
           echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
-          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS=-Clink-arg=-Wl,-z,max-page-size=16384" >> "$GITHUB_ENV"
+          # Skia viene compilado con un NDK más nuevo y necesita su libc++.
+          nuevo=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib
+          for t in aarch64-linux-android arm-linux-androideabi; do
+            mkdir -p "$RUNNER_TEMP/cxx/$t"
+            cp $nuevo/$t/libc++_static.a $nuevo/$t/libc++abi.a "$RUNNER_TEMP/cxx/$t/"
+          done
+          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS=-Lnative=$RUNNER_TEMP/cxx/aarch64-linux-android -Clink-arg=-Wl,-z,max-page-size=16384" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS=-Lnative=$RUNNER_TEMP/cxx/arm-linux-androideabi" >> "$GITHUB_ENV"
           cargo install --locked cargo-ndk
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" >/dev/null || true
           echo "ANDROID_PLATFORM=android-35" >> "$GITHUB_ENV"
@@ -106,19 +113,9 @@ jobs:
             FFMPEG_DIR=$PWD/android/ffmpeg/$abi cargo ndk -t $abi --platform 26 \
               -o android/app/src/main/jniLibs build --locked --release --lib -p viark-tv
             cp android/ffmpeg/$abi/lib/lib{avcodec,avformat,avfilter,avutil,swresample,swscale}.so $destino/
-            t=$([ $abi = arm64-v8a ] && echo aarch64-linux-android || echo arm-linux-androideabi)
             $bin/bin/llvm-readelf -d $destino/libviark_tv.so | grep NEEDED
-            if $bin/bin/llvm-readelf -d $destino/libviark_tv.so | grep -q 'libc++_shared'; then
-              # Skia viene compilado con un NDK más nuevo y necesita su libc++.
-              nuevo=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)
-              cp $nuevo/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/$t/libc++_shared.so $destino/
-              chmod u+w $destino/libc++_shared.so
-              $bin/bin/llvm-strip $destino/libc++_shared.so
-              # Todo símbolo de C++ que falte haría que la app no abriera.
-              $bin/bin/llvm-nm -D --undefined-only $destino/libviark_tv.so | awk '{print $NF}' | sed 's/@.*//' | grep '^_ZN.*__ndk1' | sort -u > /tmp/faltan
-              $bin/bin/llvm-nm -D --defined-only $destino/libc++_shared.so | awk '{print $NF}' | sed 's/@.*//' | sort -u > /tmp/hay
-              comm -23 /tmp/faltan /tmp/hay | tee /tmp/dif; [ ! -s /tmp/dif ]
-            fi
+            # Si faltara algún símbolo de C++, la app no llegaría a abrir.
+            if $bin/bin/llvm-nm -D --undefined-only $destino/libviark_tv.so | grep __ndk1; then exit 1; fi
             $bin/bin/llvm-nm -D --defined-only $destino/libviark_tv.so | grep -E 'ANativeActivity_onCreate'
             ls -la $destino
           done
