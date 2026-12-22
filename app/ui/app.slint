@@ -24,7 +24,9 @@ export component App inherits Window {
     in-out property <Panel> panel: Panel.canales;
     property <Panel> visto: vertical && panel == Panel.ninguno ? Panel.canales : panel;
     property <length> alto-video: vertical ? min(self.width * 9 / 16, self.height * 45%) : self.height;
-    property <length> alto-pestanas: 60px;
+    // En el móvil se deja hueco para la barra de gestos.
+    property <length> margen-gestos: Puente.movil ? 18px : 0px;
+    property <length> alto-pestanas: 60px + margen-gestos;
     property <bool> zocalo: true;
 
     property <length> px: vertical ? 0px : visto == Panel.guia ? 0px : 0px;
@@ -307,6 +309,7 @@ export component App inherits Window {
             height: root.alto-pestanas;
             background: Tono.noche;
             HorizontalLayout {
+                padding-bottom: root.margen-gestos;
                 for p in [
                     { t: "Canales", i: @image-url("iconos/list.svg"), p: Panel.canales },
                     { t: "Guía", i: @image-url("iconos/calendar-days.svg"), p: Panel.guia },
