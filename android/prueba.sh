@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Instala el APK en un emulador y comprueba que abre, encuentra el simulador y reproduce.
+set -uo pipefail
+adb install -r ViarkTV-android.apk || exit 1
+adb logcat -c
+adb shell am start -W -n es.viarktv/android.app.NativeActivity
+sleep 25; adb exec-out screencap -p > capturas/1-lista.png
+adb shell input keyevent DPAD_DOWN; sleep 1; adb shell input keyevent DPAD_CENTER
+sleep 25; adb exec-out screencap -p > capturas/2-canal.png
+adb logcat -d > capturas/logcat.txt
+grep -E "RTSP|SETUP|PLAY|control" capturas/simulador.txt | head
+grep -iE "viark|FATAL|slint|RustStdoutStderr" capturas/logcat.txt | tail -60
+adb shell pidof es.viarktv || { echo "la app se ha cerrado"; exit 1; }
+grep -q PLAY capturas/simulador.txt || { echo "no ha llegado a pedir vídeo"; exit 1; }

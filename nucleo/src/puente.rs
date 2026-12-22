@@ -130,7 +130,10 @@ fn atiende(mut s: TcpStream, destino: &Destino, apaga: &Arc<AtomicBool>) -> io::
     let mut linea = vec![];
     let mut b = [0u8];
     loop {
-        s.read_exact(&mut b)?;
+        // Quien solo prueba si el puerto está abierto se va sin decir nada.
+        if s.read(&mut b)? == 0 {
+            return Ok(());
+        }
         if b[0] == b'\n' {
             break;
         }

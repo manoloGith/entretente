@@ -6,7 +6,7 @@
 
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{IpAddr, TcpListener, TcpStream, UdpSocket};
+use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -152,6 +152,7 @@ fn rtsp(s: TcpStream) -> std::io::Result<()> {
     let mut l = BufReader::new(s).lines();
     let para = Arc::new(AtomicBool::new(false));
     let (mut prog, mut puerto) = (0usize, 0u16);
+    let mut salida = None;
     let r = (|| loop {
         let mut cab = vec![];
         loop {
@@ -170,10 +171,14 @@ fn rtsp(s: TcpStream) -> std::io::Result<()> {
             let num = |t: &str, k: &str| t.split(k).nth(1).and_then(|p| p.split(|c: char| !c.is_ascii_digit()).next()).and_then(|p| p.parse().ok());
             prog = num(&cab[0], "prognumber=").unwrap_or(30000usize) - 30000;
             puerto = num(&campo("Transport:"), "client_port=").unwrap_or(0usize) as u16;
-            extra = format!("Session: 12345678;timeout=30\r\ncom.ses.streamID: 1\r\nTransport: RTP/AVP;unicast;client_port={puerto}-{};server_port=5004-5005\r\n", puerto + 1);
+            let u = UdpSocket::bind("0.0.0.0:5004").or_else(|_| UdpSocket::bind("0.0.0.0:0"))?;
+            let sp = u.local_addr()?.port();
+            salida = Some(u);
+            extra = format!("Session: 12345678;timeout=30\r\ncom.ses.streamID: 1\r\nTransport: RTP/AVP;unicast;client_port={puerto}-{};server_port={sp}-{}\r\n", puerto + 1, sp + 1);
         } else if cab[0].starts_with("PLAY") {
             let p = para.clone();
-            std::thread::spawn(move || emite(ip, puerto, prog, p));
+            let u = salida.take().unwrap();
+            std::thread::spawn(move || emite(u, (ip, puerto).into(), prog, p));
         }
         if !ENCENDIDO.load(Ordering::Relaxed) {
             write!(w, "RTSP/1.0 503 Service Unavailable\r\nCSeq: {}\r\n\r\n", campo("CSeq:").trim())?;
@@ -188,7 +193,12 @@ fn rtsp(s: TcpStream) -> std::io::Result<()> {
     r
 }
 
-fn emite(ip: IpAddr, puerto: u16, i: usize, para: Arc<AtomicBool>) {
+fn emite(u: UdpSocket, mut a_donde: SocketAddr, i: usize, para: Arc<AtomicBool>) {
+    // Si hay NAT por medio (un emulador), vale la dirección del primer paquete.
+    u.set_read_timeout(Some(Duration::from_millis(300))).ok();
+    if let Ok((_, de)) = u.recv_from(&mut [0; 64]) {
+        a_donde = de;
+    }
     let audio = format!("sine=frequency={}:sample_rate=48000", 300 + i * 40 % 500);
     let tam = if i % 3 == 1 { "720x576" } else { "1280x720" };
     let video = format!("testsrc2=size={tam}:rate=25");
@@ -208,7 +218,6 @@ fn emite(ip: IpAddr, puerto: u16, i: usize, para: Arc<AtomicBool>) {
     a.extend(["-g", "25", "-b:v", "3M", "-f", "mpegts", "-mpegts_transport_stream_id", &t, "-mpegts_service_id", &s, "pipe:1"]);
     let mut f = Command::new("ffmpeg").args(a).stdout(Stdio::piped()).stdin(Stdio::null()).spawn().unwrap();
     let mut o = f.stdout.take().unwrap();
-    let u = UdpSocket::bind("0.0.0.0:0").unwrap();
     let (mut sec, mut cc, mut b) = (0u16, 0u8, [0u8; 1316]);
     let mut guia: Option<Instant> = None;
     let mut manda = |d: &[u8]| {
@@ -218,7 +227,7 @@ fn emite(ip: IpAddr, puerto: u16, i: usize, para: Arc<AtomicBool>) {
             p.extend([0; 8]);
             p.extend(t);
             sec = sec.wrapping_add(1);
-            u.send_to(&p, (ip, puerto)).ok();
+            u.send_to(&p, a_donde).ok();
         }
     };
     while !para.load(Ordering::Relaxed) && o.read_exact(&mut b).is_ok() {
