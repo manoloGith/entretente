@@ -441,6 +441,7 @@ impl Vista {
                     if let Some(i) = v.lista.iter().position(|x| x.id == c.id) {
                         v.p().set_elegido(i as i32);
                     }
+                    v.motor.despertar.store(true, Relaxed);
                     v.ve(c);
                     v.app.invoke_muestra_zocalo();
                 }
@@ -613,12 +614,18 @@ fn enlaza(app: &App) {
             if let Some(c) = v.lista.get(i.max(0) as usize).cloned() {
                 // Pulsar el canal que ya se ve no lo reinicia.
                 if v.actual.as_ref().map(|a| &a.id) != Some(&c.id) || !v.p().get_hay_imagen() {
+                    v.motor.despertar.store(true, Relaxed);
                     v.ve(c);
                 }
             }
         })
     });
-    p.on_zap(|d| con_vista(|v| v.zap(d)));
+    p.on_zap(|d| {
+        con_vista(|v| {
+            v.motor.despertar.store(true, Relaxed);
+            v.zap(d)
+        })
+    });
     p.on_cifra(|c| con_vista(|v| v.cifra(&c)));
     p.on_favorito(|i| con_vista(|v| v.favorito(i.max(0) as usize)));
     p.on_cambia_grupo(|i| {
@@ -657,7 +664,12 @@ fn enlaza(app: &App) {
             v.motor.ajustes.lock().unwrap().volumen = n;
         })
     });
-    p.on_reintenta(|| con_vista(|v| v.repite()));
+    p.on_reintenta(|| {
+        con_vista(|v| {
+            v.motor.despertar.store(true, Relaxed);
+            v.repite()
+        })
+    });
     p.on_tecla(|k| con_vista(|v| v.motor.con_cliente(move |c| c.tecla(k as u8))));
     p.on_enciende(|| con_vista(|v| v.motor.con_cliente(|c| c.enciende_apaga())));
     p.on_ver_en_tele(|_| {
@@ -868,7 +880,10 @@ fn android_main(app: slint::android::AndroidApp) {
             v.motor.ordena(Orden::Para);
             v.motor.guarda_guia();
         }),
-        PollEvent::Main(MainEvent::Start) => en_ui(|v| v.repite()),
+        PollEvent::Main(MainEvent::Start) => en_ui(|v| {
+            v.motor.despertar.store(true, Relaxed);
+            v.repite()
+        }),
         _ => {}
     })
     .unwrap();

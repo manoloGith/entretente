@@ -18,8 +18,23 @@ En la pestaña **Actions**, abre la última compilación correcta y descarga:
 * `ViarkTV-windows`: el instalador y una versión portátil en zip.
 * `ViarkTV-android`: el APK. Al instalarlo, Android pide permiso para «orígenes desconocidos».
 
-El Viark tiene que estar encendido (no en reposo profundo) y conectado al mismo router. La primera
-vez, permite el acceso en redes privadas si lo pregunta el cortafuegos de Windows.
+El Viark y el dispositivo tienen que estar en el mismo router. La primera vez, permite el acceso en
+redes privadas si lo pregunta el cortafuegos de Windows.
+
+## Encender el Viark desde la app
+
+Si el Viark está en reposo normal, la app lo enciende sola al abrirla o al elegir un canal, también
+desde fuera de casa. Para eso su red tiene que seguir activa durante el reposo:
+
+* En el menú del Viark, dentro de **Tiempos**, desactiva el reposo de bajo consumo («Low power
+  standby»). El nombre y el sitio exactos cambian con el firmware.
+* En el mismo menú, revisa **Configuración Apagado Automático**: de fábrica puede apagarse tras unas
+  horas sin tocar el mando, aunque se esté viendo por la app.
+
+Con el reposo de bajo consumo activado, el Viark desaparece de la red y no hay paquete que lo
+despierte: ni el manual ni las especificaciones mencionan Wake-on-LAN, y la documentación del
+protocolo llega a la misma conclusión. En ese caso hay que usar su mando, un emisor de infrarrojos
+o un enchufe inteligente, si el Viark arranca solo al recibir corriente.
 
 ## Fuera de casa, con Tailscale
 

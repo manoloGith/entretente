@@ -79,7 +79,11 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal -t aarch64-linux-android -t armv7-linux-androideabi
           rustup default stable
-          echo "ANDROID_NDK_HOME=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}" >> "$GITHUB_ENV"
+          # Los NDK más nuevos rechazan la forma en que bindgen llama a clang.
+          ls "$ANDROID_HOME/ndk"
+          ndk=$(ls -d "$ANDROID_HOME"/ndk/2[78].* | sort -V | tail -1)
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS=-Clink-arg=-Wl,-z,max-page-size=16384" >> "$GITHUB_ENV"
           cargo install --locked cargo-ndk
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" >/dev/null || true
           echo "ANDROID_PLATFORM=android-35" >> "$GITHUB_ENV"

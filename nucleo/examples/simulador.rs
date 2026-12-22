@@ -24,6 +24,7 @@ const TITULOS: &[(&str, u8, i64)] = &[
     ("Rutas de montaña", 9, 55), ("Cocina de mercado", 10, 40), ("Concierto de invierno", 6, 90), ("Debate en directo", 8, 75),
     ("Dibujos animados", 5, 25), ("Magacín de tarde", 3, 120),
 ];
+static ENCENDIDO: AtomicBool = AtomicBool::new(true);
 static ACTUAL: AtomicUsize = AtomicUsize::new(0);
 
 fn id(i: usize) -> String {
@@ -75,6 +76,9 @@ fn main() {
             std::thread::spawn(move || println!("RTSP fin: {:?}", rtsp(c)));
         }
     });
+    if std::env::args().any(|a| a == "reposo") {
+        ENCENDIDO.store(false, Ordering::Relaxed);
+    }
     println!("simulador listo con {total} canales");
     for c in TcpListener::bind(("0.0.0.0", PUERTO)).unwrap().incoming().flatten() {
         std::thread::spawn(move || println!("control fin: {:?}", control(c, total)));
@@ -116,7 +120,7 @@ fn control(mut s: TcpStream, total: usize) -> std::io::Result<()> {
             0 => responde(&mut s, r, 0, Some((n("FromIndex")..=n("ToIndex")).map(canal).collect()))?,
             3 => responde(&mut s, r, 0, Some(json!([{"Data": id(ACTUAL.load(Ordering::Relaxed))}])))?,
             14 => responde(&mut s, r, 1, None)?,
-            15 => responde(&mut s, r, 0, Some(json!([{"ProductName": "VIARK SAT 4K", "SoftwareVersion": "1.32", "ChannelNum": total.to_string()}])))?,
+            15 => responde(&mut s, r, 0, Some(json!([{"ProductName": "VIARK SAT 4K", "SoftwareVersion": "1.32", "ChannelNum": total.to_string(), "PowerMode": ENCENDIDO.load(Ordering::Relaxed) as u8}])))?,
             22 => responde(&mut s, r, 0, Some(json!([{"SatIndex": 1, "SatName": "Astra 19.2E"}, {"SatIndex": 2, "SatName": "Hispasat 30W"}])))?,
             24 => responde(&mut s, r, 0, Some((0..4).map(|k| json!({"TPIndex": 10 + k, "SatIndex": 1 + k % 2, "Freq": 10700 + k * 40, "POL": k % 2, "SR": 22000, "FEC": "56"})).collect()))?,
             1000 => {
@@ -124,6 +128,14 @@ fn control(mut s: TcpStream, total: usize) -> std::io::Result<()> {
                 ACTUAL.store((0..total).find(|i| id(*i) == p).unwrap_or(0), Ordering::Relaxed);
                 responde(&mut s, r, 0, None)?;
                 responde(&mut s, 2001, 0, None)?;
+            }
+            1041 => {
+                println!("orden de encender o apagar");
+                std::thread::spawn(|| {
+                    std::thread::sleep(Duration::from_secs(3));
+                    ENCENDIDO.fetch_xor(true, Ordering::Relaxed);
+                });
+                responde(&mut s, r, 0, None)?;
             }
             1040 => {
                 println!("tecla {}", v["array"][0]["KeyValue"]);
@@ -162,6 +174,10 @@ fn rtsp(s: TcpStream) -> std::io::Result<()> {
         } else if cab[0].starts_with("PLAY") {
             let p = para.clone();
             std::thread::spawn(move || emite(ip, puerto, prog, p));
+        }
+        if !ENCENDIDO.load(Ordering::Relaxed) {
+            write!(w, "RTSP/1.0 503 Service Unavailable\r\nCSeq: {}\r\n\r\n", campo("CSeq:").trim())?;
+            continue;
         }
         write!(w, "RTSP/1.0 200 OK\r\nCSeq: {}\r\n{extra}\r\n", campo("CSeq:").trim())?;
         if cab[0].starts_with("TEARDOWN") {

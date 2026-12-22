@@ -40,6 +40,9 @@ pub struct Motor {
     /// Corta lo que esté haciendo el hilo de vídeo.
     corta: Mutex<Arc<AtomicBool>>,
     ordenes: Sender<Orden>,
+    /// El usuario quiere ver la tele: si el Viark está en reposo, se enciende.
+    /// En las reconexiones automáticas no, para no contradecir a quien lo apagó.
+    pub despertar: AtomicBool,
     /// Despierta al hilo de conexión para buscar ya.
     busca_ya: AtomicBool,
     pub cuadro: Mutex<Option<crate::video::Imagen>>,
@@ -75,6 +78,7 @@ impl Motor {
             escaneando: AtomicBool::new(false),
             corta: Default::default(),
             ordenes: tx,
+            despertar: AtomicBool::new(true),
             busca_ya: AtomicBool::new(false),
             cuadro: Default::default(),
             movil,
@@ -416,6 +420,16 @@ impl Motor {
 
     fn url(&self, c: &Canal, con_guia: bool) -> Result<String, String> {
         let x = self.cliente().ok_or("El Viark no está conectado")?;
+        if x.encendido() == Some(false) {
+            if !self.despertar.swap(false, Relaxed) {
+                return Err("El Viark está en reposo. Elige un canal para encenderlo".into());
+            }
+            en_ui(|v| v.pon_tarea("Encendiendo el Viark…", false));
+            let r = x.despierta();
+            en_ui(|v| v.pon_tarea("", false));
+            r.map_err(|e| e.to_string())?;
+        }
+        self.despertar.store(false, Relaxed);
         match x.prepara_video(&c.id, c.radio) {
             Ok(Some(u)) if con_guia => return Ok(u),
             Ok(_) => {}
@@ -533,6 +547,7 @@ impl Motor {
     /// Recorre los transpondedores recogiendo la programación de cada uno.
     fn recoge(&self, para: &Arc<AtomicBool>) {
         self.escaneando.store(true, Relaxed);
+        self.despertar.store(true, Relaxed);
         let favs: HashSet<String> = self.ajustes.lock().unwrap().favoritos.iter().cloned().collect();
         let mut cs: Vec<Canal> = self.canales.lock().unwrap().iter().filter(|c| !c.codificado && !c.bloqueado).cloned().collect();
         cs.sort_by_key(|c| (!favs.contains(&c.id), c.radio, c.numero));

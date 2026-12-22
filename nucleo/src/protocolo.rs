@@ -333,6 +333,34 @@ impl Cliente {
         self.envia(peticion::TECLA, json!({"array": [{"KeyValue": codigo.to_string()}]}))
     }
 
+    /// None si este firmware no lo dice.
+    pub fn encendido(&self) -> Option<bool> {
+        numero(&self.estado().ok()?, "PowerMode").map(|m| m == 1)
+    }
+
+    /// Saca al receptor del reposo y espera a que esté listo.
+    ///
+    /// La orden conmuta, así que solo se manda si consta que está en reposo.
+    pub fn despierta(&self) -> Res<()> {
+        if self.encendido() != Some(false) {
+            return Ok(());
+        }
+        anota("el Viark está en reposo: se enciende");
+        self.enciende_apaga()?;
+        for _ in 0..25 {
+            std::thread::sleep(Duration::from_millis(800));
+            if !self.viva() {
+                return Err(Fallo::Conexion("se ha desconectado al encenderse".into()));
+            }
+            if self.encendido() == Some(true) {
+                // El sintonizador tarda un poco más que el menú.
+                std::thread::sleep(Duration::from_millis(1500));
+                return Ok(());
+            }
+        }
+        Err(Fallo::Datos("no se ha encendido".into()))
+    }
+
     pub fn enciende_apaga(&self) -> Res<()> {
         self.envia(peticion::ENCENDER, json!({}))
     }

@@ -176,14 +176,14 @@ export component App inherits Window {
                     wrap: word-wrap;
                     font-size: root.vertical ? 18px : 24px;
                     font-weight: 600;
-                    text: Puente.error != "" ? Puente.error : Puente.cargando ? "Sintonizando " + Puente.actual.nombre + "…"
+                    text: Puente.error != "" ? Puente.error : Puente.cargando && Puente.tarea != "" ? Puente.tarea : Puente.cargando ? "Sintonizando " + Puente.actual.nombre + "…"
                         : Puente.hay-actual ? Puente.actual.nombre : Puente.conexion == Conexion.conectado ? "Elige un canal" : Puente.conexion-texto;
                 }
                 if Puente.conexion == Conexion.nada: Texto {
                     horizontal-alignment: center;
                     wrap: word-wrap;
                     color: Tono.suave;
-                    text: "Comprueba que está encendido y conectado al mismo router que este dispositivo. Se seguirá buscando.";
+                    text: "Enciéndelo con su mando y comprueba que usa el mismo router que este dispositivo. Para que la app pueda encenderlo ella, desactiva en el Viark el reposo de bajo consumo (Menú, Tiempos). Se sigue buscando.";
                 }
                 if Puente.error != "" && Puente.hay-actual: HorizontalLayout {
                     alignment: center;
