@@ -4,7 +4,8 @@ use crate::registro::anota;
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream, UdpSocket};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{sync_channel, RecvTimeoutError, SyncSender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -102,6 +103,28 @@ pub fn carga_rtp(p: &[u8]) -> Option<&[u8]> {
     (c.len() >= 188 && c[0] == 0x47).then_some(&c[..c.len() / 188 * 188])
 }
 
+fn escucha(s: &UdpSocket, ip: IpAddr, fin: &AtomicBool, perdidos: &AtomicU64, tx: SyncSender<Vec<u8>>) {
+    let mut buf = vec![0u8; 65536];
+    let mut espera: Option<u16> = None;
+    while !fin.load(Ordering::Relaxed) {
+        match s.recv_from(&mut buf) {
+            Ok((n, de)) if de.ip() == ip => {
+                let Some(ts) = carga_rtp(&buf[..n]) else { continue };
+                let sec = u16::from_be_bytes([buf[2], buf[3]]);
+                let salto = espera.map(|e| sec.wrapping_sub(e)).unwrap_or(0);
+                if salto < 1000 {
+                    perdidos.fetch_add(salto as u64, Ordering::Relaxed);
+                }
+                espera = Some(sec.wrapping_add(1));
+                tx.try_send(ts.to_vec()).ok();
+            }
+            Ok(_) => {}
+            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut | io::ErrorKind::ConnectionReset) => {}
+            Err(_) => return,
+        }
+    }
+}
+
 /// Recibe el canal y entrega trozos de TS hasta que `para` se active.
 ///
 /// Devuelve Ok(false) si el Viark aceptó la petición pero no mandó nada.
@@ -119,6 +142,7 @@ pub fn recibe(url: &str, para: &Arc<AtomicBool>, mut entrega: impl FnMut(&[u8]))
     s.set_nodelay(true).ok();
     let (rtp, rtcp, local) = pareja_udp()?;
     rtp.set_read_timeout(Some(Duration::from_millis(200)))?;
+    socket2::SockRef::from(&rtp).set_recv_buffer_size(4 << 20).ok();
     let mut r = Rtsp { s, resto: vec![], cseq: 0, sesion: None };
 
     anota(format!("RTSP SETUP {url}"));
@@ -148,37 +172,48 @@ pub fn recibe(url: &str, para: &Arc<AtomicBool>, mut entrega: impl FnMut(&[u8]))
     };
     r.pide("PLAY", &control, "")?;
 
-    let mut buf = vec![0u8; 65536];
-    let mut ultimo = Instant::now();
-    let mut latido = Instant::now();
-    let mut alguno = false;
-    let resultado = loop {
-        if para.load(Ordering::Relaxed) {
-            break Ok(alguno);
-        }
-        match rtp.recv_from(&mut buf) {
-            Ok((n, de)) if de.ip() == ip => {
-                if let Some(ts) = carga_rtp(&buf[..n]) {
+    // La recepción va en su propio hilo: si quien consume se entretiene, no se
+    // pierden paquetes, que en pantalla se verían como bloques.
+    let fin = AtomicBool::new(false);
+    let perdidos = AtomicU64::new(0);
+    let resultado = std::thread::scope(|sc| {
+        let (tx, rx) = sync_channel::<Vec<u8>>(8000);
+        let (fin, perdidos, rtp) = (&fin, &perdidos, &rtp);
+        sc.spawn(move || escucha(rtp, ip, fin, perdidos, tx));
+        let mut ultimo = Instant::now();
+        let mut latido = Instant::now();
+        let mut alguno = false;
+        let resultado = loop {
+            if para.load(Ordering::Relaxed) {
+                break Ok(alguno);
+            }
+            match rx.recv_timeout(Duration::from_millis(200)) {
+                Ok(ts) => {
                     alguno = true;
                     ultimo = Instant::now();
-                    entrega(ts);
+                    entrega(&ts);
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => break Err(mal("fallo al recibir de la red")),
+            }
+            if ultimo.elapsed() > Duration::from_secs(if alguno { 8 } else { 6 }) {
+                break if alguno { Err(mal("se ha cortado la señal")) } else { Ok(false) };
+            }
+            if latido.elapsed() > Duration::from_secs(plazo / 2) {
+                latido = Instant::now();
+                // Sin esto el receptor corta a los 40 segundos.
+                if let Err(e) = r.pide("OPTIONS", &control, "") {
+                    break Err(e);
                 }
             }
-            Ok(_) => {}
-            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut | io::ErrorKind::ConnectionReset) => {}
-            Err(e) => break Err(e),
-        }
-        if ultimo.elapsed() > Duration::from_secs(if alguno { 8 } else { 6 }) {
-            break if alguno { Err(mal("se ha cortado la señal")) } else { Ok(false) };
-        }
-        if latido.elapsed() > Duration::from_secs(plazo / 2) {
-            latido = Instant::now();
-            // Sin esto el receptor corta a los 40 segundos.
-            if let Err(e) = r.pide("OPTIONS", &control, "") {
-                break Err(e);
-            }
-        }
-    };
+        };
+        fin.store(true, Ordering::Relaxed);
+        resultado
+    });
+    let n = perdidos.load(Ordering::Relaxed);
+    if n > 0 {
+        anota(format!("paquetes de vídeo perdidos en la red: {n}"));
+    }
     r.s.set_read_timeout(Some(Duration::from_millis(1200))).ok();
     r.pide("TEARDOWN", &control, "").ok();
     resultado

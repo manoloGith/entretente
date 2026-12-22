@@ -574,7 +574,10 @@ impl Motor {
         self.guarda_guia();
         let sigue = !para.load(Relaxed);
         en_ui(move |v| {
-            v.pon_tarea(&fin, false);
+            v.pon_tarea("", false);
+            if !fin.is_empty() {
+                v.avisa(&fin);
+            }
             if sigue {
                 v.repite();
             }
