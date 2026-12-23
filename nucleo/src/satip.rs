@@ -156,8 +156,8 @@ pub fn recibe(url: &str, para: &Arc<AtomicBool>, mut entrega: impl FnMut(&[u8]))
     let mut r = Rtsp { s, resto: vec![], cseq: 0, sesion: None };
 
     anota(format!("RTSP SETUP {url}"));
-    let c = r.pide("SETUP", url, &format!("Transport: RTP/AVP;unicast;client_port={local}-{}\r\n", local + 1))?;
-    anota(format!("RTSP: {c:?}"));
+    let c = r.pide("SETUP", url, &format!("Transport: RTP/AVP/UDP;unicast;client_port={local}-{}\r\n", local + 1))?;
+    anota(format!("RTSP SETUP 200 OK: {c:?}"));
     let sesion = c.get("session").cloned().ok_or_else(|| mal("el Viark no abrió sesión de vídeo"))?;
     let plazo = sesion
         .split("timeout=")
@@ -172,11 +172,14 @@ pub fn recibe(url: &str, para: &Arc<AtomicBool>, mut entrega: impl FnMut(&[u8]))
     };
     // Engancharse a la frecuencia puede llevarle varios segundos.
     r.s.set_read_timeout(Some(Duration::from_secs(12)))?;
+    anota(format!("RTSP PLAY {control}"));
     if let Err(e) = r.pide("PLAY", &control, "") {
         // Sin despedirse, la sesión fallida seguiría ocupando el sintonizador.
         r.s.set_read_timeout(Some(Duration::from_millis(1200))).ok();
         r.pide("TEARDOWN", &control, "").ok();
         return Err(e);
+    } else {
+        anota("RTSP PLAY: 200 OK");
     }
     // Un paquete de salida abre el paso en cortafuegos como el de Windows.
     let servidor: Option<u16> = c
