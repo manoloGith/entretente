@@ -179,18 +179,67 @@ pub fn url_satip(ip: &str, c: &Canal, t: &Transpondedor, f: Forma) -> String {
     )
 }
 
-/// Paquetes TS con contenido y cuántos de ellos llegan cifrados.
-pub fn cuenta_cifrados(ts: &[u8]) -> (u32, u32) {
-    ts.chunks_exact(188).filter(|p| p[0] == 0x47 && p[3] & 0x10 != 0).fold((0, 0), |(n, c), p| {
-        let pid = u16::from_be_bytes([p[1] & 0x1f, p[2]]);
-        if pid < 32 || pid == 8191 { (n, c) } else { (n + 1, c + (p[3] >> 6 != 0) as u32) }
-    })
+/// Cuenta paquetes de los PID de audio/vídeo del canal y cuántos llevan
+/// scrambling_control válido (10 o 11). No usa PSI, EPG ni otros PID.
+pub fn cuenta_cifrados(ts: &[u8], pids_av: &[u16]) -> (u32, u32) {
+    if pids_av.is_empty() {
+        return (0, 0);
+    }
+    ts.chunks_exact(188).filter(|p| p[0] == 0x47 && p[1] & 0x80 == 0)
+        .fold((0, 0), |(n, c), p| {
+            let pid = (u16::from(p[1] & 0x1f) << 8) | u16::from(p[2]);
+            let control = (p[3] >> 4) & 0x03;
+            // Solo cuentan paquetes con payload; 00 es inválido y 10 es adaptación.
+            if !pids_av.contains(&pid) || (control != 1 && control != 3) {
+                return (n, c);
+            }
+            let scrambling = p[3] >> 6;
+            (n + 1, c + u32::from(scrambling == 2 || scrambling == 3))
+        })
 }
 
 #[cfg(test)]
 mod pruebas {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn cifrado_solo_cuenta_pid_av_y_bits_validos() {
+        let mut ts = Vec::new();
+        let mut paquete = |pid: u16, scrambling: u8, control: u8| {
+            let mut p = vec![0xff; 188];
+            p[0] = 0x47;
+            p[1] = ((pid >> 8) as u8) & 0x1f;
+            p[2] = pid as u8;
+            p[3] = (scrambling << 6) | (control << 4);
+            ts.extend_from_slice(&p);
+        };
+        paquete(256, 0, 1); // vídeo libre
+        paquete(256, 2, 1); // vídeo cifrado
+        paquete(257, 3, 3); // audio cifrado
+        paquete(258, 3, 1); // otro servicio: ignorado
+        paquete(256, 1, 1); // valor reservado: no es cifrado
+        paquete(256, 3, 2); // solo adaptación: sin payload
+        paquete(256, 2, 0); // cabecera inválida
+        assert_eq!(cuenta_cifrados(&ts, &[256, 257]), (4, 2));
+    }
+
+    #[test]
+    fn cifrado_ignora_paquetes_corruptos_y_pid_vacios() {
+        let mut p = vec![0xff; 188];
+        p[0] = 0x47;
+        p[1] = 0x01;
+        p[2] = 0x00; // PID 256
+        p[3] = 0x90; // payload + scrambling 10
+        let mut ts = p.clone();
+        p[0] = 0x46;
+        ts.extend_from_slice(&p);
+        p[0] = 0x47;
+        p[1] |= 0x80; // transport_error_indicator
+        ts.extend_from_slice(&p);
+        assert_eq!(cuenta_cifrados(&ts, &[256]), (1, 1));
+        assert_eq!(cuenta_cifrados(&ts, &[]), (0, 0));
+    }
 
     #[test]
     fn canal_y_url() {
