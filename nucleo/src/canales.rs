@@ -194,7 +194,7 @@ pub fn cuenta_cifrados(ts: &[u8], pids_av: &[u16]) -> (u32, u32) {
                 return (n, c);
             }
             let scrambling = p[3] >> 6;
-            (n + 1, c + u32::from(scrambling == 2 || scrambling == 3))
+            (n + 1, c + if scrambling == 2 || scrambling == 3 { 1 } else { 0 })
         })
 }
 
