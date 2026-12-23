@@ -525,7 +525,7 @@ impl Motor {
             let mut lector = eit::Lector::default();
             let ini = Instant::now();
             let mut tx = Some(tx);
-            let (mut vistos, mut cerrados) = (0, 0);
+            let (mut vistos, mut cerrados) = (0u64, 0u64);
             let mut pids_av = Vec::with_capacity(1 + c.pids_audio.len());
             if (1..8191).contains(&c.pid_video) {
                 pids_av.push(c.pid_video);
@@ -533,22 +533,60 @@ impl Motor {
             pids_av.extend(c.pids_audio.iter().copied().filter(|pid| (1..8191).contains(pid)));
             pids_av.sort_unstable();
             pids_av.dedup();
+
+            // Diagnóstico temporal: observar 20 s completos, sin concluir por
+            // los primeros 3.000 paquetes. Se cuentan también PAT/PMT y PID AV.
+            let mut diag_inicio = Instant::now();
+            let mut diag_ts = 0u64;
+            let mut diag_pat = 0u64;
+            let mut diag_pmt = 0u64;
+            let mut diag_video = 0u64;
+            let mut diag_audio = 0u64;
+            let mut diag_segundo = 0u32;
+            let mut cifrado_informado = false;
             let r = self.recibe(&url, para, |ts| {
                 if vistos == 0 {
                     // Esta manera de pedirlo funciona: se empieza por ella la próxima vez.
                     self.forma.store(forma, Relaxed);
                 }
                 self.lee_guia(&mut lector, ts, c);
-                if vistos < 3000 {
-                    let (n, k) = cuenta_cifrados(ts, &pids_av);
-                    vistos += n;
-                    cerrados += k;
-                    if vistos >= 3000 && cerrados * 10 > vistos * 6 {
-                        cifrado.store(true, Relaxed);
-                        tx = None;
-                        anota(format!("{}: {cerrados} de {vistos} paquetes cifrados", c.nombre));
-                        en_ui(|v| v.falla("El Viark manda este canal cifrado por la red. Solo se puede ver en la tele conectada a él."));
-                    }
+                let (n, k) = cuenta_cifrados(ts, &pids_av);
+                vistos += n as u64;
+                cerrados += k as u64;
+
+                for p in ts.chunks_exact(188) {
+                    if p[0] != 0x47 || p[1] & 0x80 != 0 { continue; }
+                    let pid = (u16::from(p[1] & 0x1f) << 8) | u16::from(p[2]);
+                    let control = (p[3] >> 4) & 3;
+                    if control == 0 { continue; }
+                    diag_ts += 1;
+                    if pid == 0 { diag_pat += 1; }
+                    if pid == c.pid_pmt { diag_pmt += 1; }
+                    if pid == c.pid_video { diag_video += 1; }
+                    if c.pids_audio.contains(&pid) { diag_audio += 1; }
+                }
+
+                if diag_inicio.elapsed() >= Duration::from_secs(1) && diag_segundo < 20 {
+                    diag_segundo += 1;
+                    let pct = if vistos == 0 { 0 } else { (cerrados * 100 / vistos) as u32 };
+                    anota(format!(
+                        "diagnóstico {} s: TS={diag_ts}, PAT={diag_pat}, PMT(pid {} )={diag_pmt}, vídeo(pid {})={diag_video}, audio={diag_audio}, AV cifrado={cerrados}/{vistos} ({pct}%)",
+                        diag_segundo, c.pid_pmt, c.pid_video
+                    ));
+                    diag_inicio = Instant::now();
+                    diag_ts = 0;
+                    diag_pat = 0;
+                    diag_pmt = 0;
+                    diag_video = 0;
+                    diag_audio = 0;
+                }
+
+                if diag_segundo >= 20 && !cifrado_informado && vistos >= 3000 && cerrados * 10 > vistos * 6 {
+                    cifrado_informado = true;
+                    cifrado.store(true, Relaxed);
+                    tx = None;
+                    anota(format!("diagnóstico final {}: {cerrados} de {vistos} paquetes AV marcados como cifrados", c.nombre));
+                    en_ui(|v| v.falla("El flujo recibido sigue marcado como cifrado tras 20 segundos. Se ha guardado el diagnóstico."));
                 }
                 if let Some(tx) = &tx {
                     tx.try_send(ts.to_vec()).ok();
