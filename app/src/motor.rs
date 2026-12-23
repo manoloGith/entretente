@@ -17,7 +17,8 @@ use viark_nucleo::registro::anota;
 use viark_nucleo::puente::{self, Destino, Hola, Servidor};
 use viark_nucleo::{ahora, buscar, eit, satip, xmltv};
 
-const FORMAS: [Forma; 3] = [Forma::ConGuia, Forma::Oficial, Forma::Generica];
+// Primero se prueba la petición idéntica a la de G-MScreen: sin PID extra de EPG.
+const FORMAS: [Forma; 3] = [Forma::Oficial, Forma::ConGuia, Forma::Generica];
 
 pub enum Orden {
     Ver(Canal),
@@ -447,18 +448,30 @@ impl Motor {
         if !self.ajustes.lock().unwrap().cambia_tele {
             return Ok(());
         }
-        let actual = x.canal_actual().ok().flatten();
-        let cs = self.canales.lock().unwrap().clone();
-        if actual.and_then(|id| cs.iter().find(|o| o.id == id)).is_some_and(|o| o.junto_a(c)) {
-            return Ok(());
-        }
+        // G-MScreen envía siempre SINTONIZAR (request 1000) antes de abrir
+        // la sesión RTSP, incluso si el canal ya pertenece al TP activo.
         x.sintoniza(&c.id, c.radio).map_err(|e| e.to_string())?;
-        anota(format!("la tele pasa a {}", c.nombre));
-        for _ in 0..20 {
+        anota(format!("request 1000: sintonizando {} ({})", c.nombre, c.id));
+
+        // Esperar a que el receptor confirme el cambio antes de pedir el stream.
+        // Algunos firmwares tardan unos segundos en actualizar CANAL_ACTUAL.
+        let mut confirmado = false;
+        for _ in 0..25 {
             if para.load(Relaxed) {
+                return Ok(());
+            }
+            if x.canal_actual().ok().flatten().as_deref() == Some(c.id.as_str()) {
+                confirmado = true;
                 break;
             }
-            std::thread::sleep(Duration::from_millis(100));
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        if confirmado {
+            anota(format!("canal confirmado por el Viark: {}", c.nombre));
+        } else {
+            // La respuesta positiva a 1000 ya confirma que aceptó la orden.
+            // No todos los firmwares actualizan a tiempo la consulta de canal.
+            anota(format!("aviso: CANAL_ACTUAL no confirmó {} en 5 segundos; se continúa", c.nombre));
         }
         Ok(())
     }
@@ -480,10 +493,11 @@ impl Motor {
     fn ve(self: &Arc<Self>, c: &Canal, para: &Arc<AtomicBool>) {
         let primera = self.forma.load(Relaxed);
         let mut forma = primera;
-        let mut en_tele = false;
         if let Err(e) = self.acompana_tele(c, para) {
             return en_ui(move |v| v.falla(&e));
         }
+        // La sintonización ya se hizo antes de SETUP, como en G-MScreen.
+        let mut en_tele = true;
         let mut cortes = 0;
         while !para.load(Relaxed) {
             let url = match self.url(c, FORMAS[forma]) {
