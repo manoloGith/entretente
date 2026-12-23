@@ -512,6 +512,13 @@ impl Motor {
             let ini = Instant::now();
             let mut tx = Some(tx);
             let (mut vistos, mut cerrados) = (0, 0);
+            let mut pids_av = Vec::with_capacity(1 + c.pids_audio.len());
+            if (1..8191).contains(&c.pid_video) {
+                pids_av.push(c.pid_video);
+            }
+            pids_av.extend(c.pids_audio.iter().copied().filter(|pid| (1..8191).contains(pid)));
+            pids_av.sort_unstable();
+            pids_av.dedup();
             let r = self.recibe(&url, para, |ts| {
                 if vistos == 0 {
                     // Esta manera de pedirlo funciona: se empieza por ella la próxima vez.
@@ -519,13 +526,6 @@ impl Motor {
                 }
                 self.lee_guia(&mut lector, ts, c);
                 if vistos < 3000 {
-                    let mut pids_av = Vec::with_capacity(1 + c.pids_audio.len());
-                    if (1..8191).contains(&c.pid_video) {
-                        pids_av.push(c.pid_video);
-                    }
-                    pids_av.extend(c.pids_audio.iter().copied().filter(|pid| (1..8191).contains(pid)));
-                    pids_av.sort_unstable();
-                    pids_av.dedup();
                     let (n, k) = cuenta_cifrados(ts, &pids_av);
                     vistos += n;
                     cerrados += k;
