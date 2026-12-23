@@ -519,8 +519,15 @@ impl Motor {
                 }
                 self.lee_guia(&mut lector, ts, c);
                 if vistos < 3000 {
-                    let (n, k) = cuenta_cifrados(ts);
-                    vistos += n.max(1);
+                    let mut pids_av = Vec::with_capacity(1 + c.pids_audio.len());
+                    if (1..8191).contains(&c.pid_video) {
+                        pids_av.push(c.pid_video);
+                    }
+                    pids_av.extend(c.pids_audio.iter().copied().filter(|pid| (1..8191).contains(pid)));
+                    pids_av.sort_unstable();
+                    pids_av.dedup();
+                    let (n, k) = cuenta_cifrados(ts, &pids_av);
+                    vistos += n;
                     cerrados += k;
                     if vistos >= 3000 && cerrados * 10 > vistos * 6 {
                         cifrado.store(true, Relaxed);
