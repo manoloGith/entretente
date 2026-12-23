@@ -1,0 +1,69 @@
+name: Prueba Windows
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prueba-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compila-windows:
+    name: Compilación y pruebas Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Obtener código
+        uses: actions/checkout@v4
+
+      - name: Instalar Rust estable
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+          cargo --version
+
+      - name: Cache de Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      - name: Preparar FFmpeg 8.1 (LGPL)
+        shell: bash
+        run: |
+          curl -sfL -o ffmpeg.zip https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-win64-lgpl-shared-8.1.zip
+          7z x -y ffmpeg.zip >/dev/null
+          mv ffmpeg-n8.1-*/ ffmpeg-win
+          echo "FFMPEG_DIR=$(cygpath -w "$PWD/ffmpeg-win")" >> "$GITHUB_ENV"
+          echo "LIBCLANG_PATH=C:\\Program Files\\LLVM\\bin" >> "$GITHUB_ENV"
+          echo "RUSTFLAGS=-Ctarget-feature=+crt-static" >> "$GITHUB_ENV"
+
+      - name: Compilar aplicación y puente
+        run: cargo build --locked --release --workspace
+
+      - name: Ejecutar pruebas del workspace
+        run: cargo test --locked --release --workspace
+
+      - name: Preparar versión portable
+        shell: bash
+        run: |
+          mkdir -p ViarkTV/licencias
+          cp target/release/viark-tv.exe target/release/viark-puente.exe ViarkTV/
+          cp ffmpeg-win/bin/{avcodec,avformat,avfilter,avutil,swresample,swscale}-*.dll ViarkTV/
+          cp ffmpeg-win/LICENSE.txt ViarkTV/licencias/FFmpeg.txt
+          cp app/ui/fuentes/OFL.txt ViarkTV/licencias/Barlow.txt
+          cp app/ui/iconos/LICENSE ViarkTV/licencias/Lucide.txt
+          ls -lah ViarkTV
+
+      - name: Publicar ejecutables para probar
+        uses: actions/upload-artifact@v4
+        with:
+          name: ViarkTV-windows-prueba
+          path: ViarkTV/
+          if-no-files-found: error
+          retention-days: 14
